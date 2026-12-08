@@ -1,5 +1,8 @@
 # Project Specs, Environment and Guidelines
 
+> **Public repository.** Code, commits, issues and PRs here are public: keep
+> secrets, credentials, private IPs or paths, and personal context out of them.
+
 AI context for this repository. Read this before making changes.
 
 ---

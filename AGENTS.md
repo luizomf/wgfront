@@ -1,5 +1,8 @@
 # Repository Instructions
 
+> **Public repository.** Code, commits, issues and PRs here are public: keep
+> secrets, credentials, private IPs or paths, and personal context out of them.
+
 Read and follow `CLAUDE.md` for the existing project, engineering, language, safety,
 and branch/PR conventions. Keep that file intact when updating skills setup.
 
