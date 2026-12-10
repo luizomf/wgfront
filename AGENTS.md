@@ -1,38 +1,33 @@
-# Repository Instructions
+# Working on wgfront
 
 > **Public repository.** Code, commits, issues and PRs here are public: keep
 > secrets, credentials, private IPs or paths, and personal context out of them.
 
-Read and follow `CLAUDE.md` for the existing project, engineering, language, safety,
-and branch/PR conventions. Keep that file intact when updating skills setup.
+A simple, nerdy, static site that generates WireGuard config files entirely in
+the browser (Astro, vanilla TypeScript, Web Crypto X25519, fflate). Features,
+stack and usage: [README.md](README.md); the structure JSON format:
+`docs/structure-format.md`. Older research and scripts in `docs/` are references
+only.
+
+## Checks and delivery
+
+```sh
+npm test           # Vitest unit tests (src/lib)
+npm run check      # Astro / TypeScript checks
+npm run build      # static build to dist/
+npm run test:e2e   # Playwright on the built site (UI changes)
+```
+
+A push to `main` deploys the live site through `.github/workflows/deploy.yml`
+(tests and build first), so run the checks before it lands there. Push directly
+or through a PR you merge yourself, your call; no review gate. Conventional
+commits; merge PRs with `gh pr merge --squash --delete-branch`. Never force-push
+`main`.
 
 ## Agent skills
 
-### Issue tracker
-
-Use GitHub Issues for `luizomf/wgfront` through `gh`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Use the existing category labels and configured state mappings. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-This is a single-context repository. See `docs/agents/domain.md`.
-
-### Git worktrees
-
-Create new Git worktrees only under
-`~/sannux-data/worktrees/<repo>/<worktree_name>`, never inside the checkout or
-in its sibling directories. This central root is host-local and excluded by
-`synchosts`; transfer a worktree explicitly when another host needs it. Do not
-relocate existing worktrees solely to apply this rule.
-
-### Delegation models
-
-Before a model-selectable delegation, read [model-routing](../omskills/skills/productivity/model-routing/SKILL.md)
-even when absent from the discovery list, and select for the delegated task rather
-than the parent's model. Resolve the link relative to this instruction file, not
-the working directory. Honor explicit user choices and authorized provider/model
-scope. Follow the active harness's model-selection authorization requirements;
-use inheritance when no selection is authorized.
+- Issue tracker: GitHub Issues for `luizomf/wgfront` through `gh`. See
+  `docs/agents/issue-tracker.md`.
+- Triage labels: the existing category labels and configured state mappings. See
+  `docs/agents/triage-labels.md`.
+- Domain docs: single-context repository. See `docs/agents/domain.md`.

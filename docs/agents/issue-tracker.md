@@ -1,23 +1,23 @@
 # Issue Tracker: GitHub
 
 Specs, tickets, issues, and durable delivery records live in GitHub Issues for
-`luizomf/wgfront`. Use `gh` through the repository's required RTK wrapper.
+`luizomf/wgfront`. Use `gh`.
 
 ## Operations
 
-- Create: `rtk gh issue create --title "..." --body-file /tmp/issue.md`.
-- Read the complete body and comments: `rtk gh issue view <number> --comments`.
-- List: `rtk gh issue list --state open --json number,title,body,labels,comments`.
-- Comment: `rtk gh issue comment <number> --body-file /tmp/comment.md`.
-- Labels: `rtk gh issue edit <number> --add-label "..." --remove-label "..."`.
-- Close: `rtk gh issue close <number> --comment "..."`.
+- Create: `gh issue create --title "..." --body-file /tmp/issue.md`.
+- Read the complete body and comments: `gh issue view <number> --comments`.
+- List: `gh issue list --state open --json number,title,body,labels,comments`.
+- Comment: `gh issue comment <number> --body-file /tmp/comment.md`.
+- Labels: `gh issue edit <number> --add-label "..." --remove-label "..."`.
+- Close: `gh issue close <number> --comment "..."`.
 - Infer repository identity from the Git remote, or pass `--repo luizomf/wgfront`.
 
 ## Relations and delivery
 
 Create all issue identities before adding relations. Use native GitHub blocking
-relations: `rtk gh api --method POST repos/luizomf/wgfront/issues/<blocked>/dependencies/blocked_by -F issue_id=<blocker-database-id>`.
-Obtain the numeric database ID with `rtk gh api repos/luizomf/wgfront/issues/<number> --jq .id`.
+relations: `gh api --method POST repos/luizomf/wgfront/issues/<blocked>/dependencies/blocked_by -F issue_id=<blocker-database-id>`.
+Obtain the numeric database ID with `gh api repos/luizomf/wgfront/issues/<number> --jq .id`.
 If native dependencies are unavailable, record `Blocked by: #N` in the issue body.
 Record conflicts in a `Conflicts with` section with linked issue numbers and the
 shared surface; conflicts prohibit concurrent writers, not independent completion.
@@ -36,8 +36,8 @@ Do not dispatch a duplicate deployment merely because a merge triggers one.
 
 **PRs as a request surface: no.** External PR discovery is not enabled. An explicitly
 named PR may still be reviewed. GitHub issues and PRs share number space: resolve
-an ambiguous bare number with `rtk gh pr view <number>`, falling back to
-`rtk gh issue view <number>`.
+an ambiguous bare number with `gh pr view <number>`, falling back to
+`gh issue view <number>`.
 
 Publishing to the tracker means creating a GitHub issue. Fetching a ticket means
 reading its full body and comments, not relying on a list snippet. Triage/readiness
