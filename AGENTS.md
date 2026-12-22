@@ -23,6 +23,10 @@ npm run test:rotate  # tools/rotate in Podman containers (changes there or in th
 through `npm run test:rotate`, never against a real interface. `wg-rotate-apply`
 runs on macOS too: bash 3.2, BSD tools, and `shellcheck` clean.
 
+A full run starts 44 containers: use `-t` for the scenario you are working on,
+run the rest once at the end, and let CI repeat it. Keep the lab in memory and
+out of the journal; on disk it wrote tens of gigabytes per hour (#14).
+
 A push to `main` deploys the live site through `.github/workflows/deploy.yml`
 (tests and build first), so run the checks before it lands there. Push directly
 or through a PR you merge yourself, your call; no review gate. Conventional

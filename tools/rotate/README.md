@@ -139,3 +139,11 @@ npm run test:rotate  # real rotations, about two minutes
 The second one needs Linux with rootless Podman and the WireGuard kernel module.
 Each scenario runs in its own network of containers, with throwaway keys; it
 never touches the interfaces of the machine it runs on.
+
+The containers and their image live in memory (`/dev/shm`, up to 1.5 GB) and are
+gone when it ends, so the image is built every time. While you work, run only the
+scenario you need, and all of them once at the end:
+
+```sh
+npm run test:rotate -- -t 'hub cannot prepare'
+```

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { publicKeyOf } from '../plan';
-import { buildImage, HANG, Lab, LOSE_ANSWER, REFUSE, until, type HostName } from './lab';
+import { closeStore, HANG, Lab, LOSE_ANSWER, openStore, REFUSE, until, type HostName } from './lab';
 
 const keyIn = (config: string) => publicKeyOf(config.match(/^PrivateKey = (.*)$/m)![1]);
 const diskOf = (config: string) => `${createHash('sha256').update(config).digest('hex')}  - 600 root`;
@@ -18,7 +18,8 @@ function scenario(name: string, test: (lab: Lab) => Promise<void>) {
   }, 180_000);
 }
 
-beforeAll(buildImage, 300_000);
+beforeAll(openStore, 300_000);
+afterAll(closeStore, 60_000);
 
 scenario('swaps the keys without restarting any interface', async (lab) => {
   const before = await lab.snapshot();

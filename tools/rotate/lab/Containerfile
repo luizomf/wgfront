@@ -1,12 +1,10 @@
 # One WireGuard host for the lab: sshd, wg-quick, the helper and the controller.
-# Build it from tools/rotate. Every key in the image is throwaway.
+# lab.ts builds it. Every key in the image is throwaway.
 #
 # Ubuntu, because its AppArmor profiles only let wg and wg-quick read
 # /etc/wireguard. They follow the paths of this image, so they apply here too
 # when the machine running the lab has them.
 FROM docker.io/library/bash:3.2 AS macos-bash
-# Ubuntu's own Node is built without TypeScript support.
-FROM docker.io/library/node:22-slim AS node
 
 FROM docker.io/library/ubuntu:26.04
 # apt downloads as another user by default, which a proxy on this machine may refuse.
@@ -31,7 +29,8 @@ COPY wg-rotate-apply /tmp/
 RUN sed '1s|.*|#!/usr/local/bin/bash3.2|' /tmp/wg-rotate-apply > /usr/local/sbin/wg-rotate-apply \
   && chmod 755 /usr/local/sbin/wg-rotate-apply && rm /tmp/wg-rotate-apply
 
-COPY --from=node /usr/local/bin/node /usr/local/bin/
+# The Node that runs the tests: Ubuntu's own is built without TypeScript support.
+COPY --from=node node /usr/local/bin/
 COPY plan.ts rotate.ts /opt/rotate/
 
 CMD ["/usr/sbin/sshd", "-D", "-e"]
