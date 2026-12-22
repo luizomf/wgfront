@@ -1,0 +1,290 @@
+#!/bin/bash
+# Root side of rotate.ts: switches one host to a new wg-quick config at a set
+# time, and goes back to the old one unless told to commit before a deadline.
+#
+#   wg-rotate-apply check  IFACE
+#   wg-rotate-apply stage  IFACE ID SWITCH DEADLINE < new.conf
+#   wg-rotate-apply status IFACE ID
+#   wg-rotate-apply commit IFACE ID
+#   wg-rotate-apply revert IFACE ID
+#
+# SWITCH and DEADLINE are epoch seconds on this host's clock. Only the detached
+# worker started by `stage` touches the interface; the other commands leave it a
+# request. IFACE.conf stays the old one until the commit, so a reboot before it
+# is also a rollback.
+#
+# Runs on macOS too, so it has to work with bash 3.2 and BSD tools.
+set -euo pipefail
+umask 077
+# Homebrew first: wg-quick needs a newer bash than the one macOS ships.
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin
+
+readonly RUN_DIR=/var/run/wg-rotate
+readonly MAX_WAIT=3600 # seconds a rotation may keep a host waiting
+readonly RESTORE_ATTEMPTS=12
+
+die() {
+  echo "$*" >&2
+  exit 1
+}
+
+# --- The interface and its config -------------------------------------------
+
+config_path() {
+  local dir
+  for dir in /etc/wireguard /usr/local/etc/wireguard /opt/homebrew/etc/wireguard; do
+    if [[ -f $dir/$IFACE.conf ]]; then
+      echo "$dir/$IFACE.conf"
+      return
+    fi
+  done
+  return 1
+}
+
+# macOS calls the interface utunN; wg-quick writes down which one it got.
+device() {
+  local name_file=/var/run/wireguard/$IFACE.name
+  if [[ -f $name_file ]]; then cat "$name_file"; else echo "$IFACE"; fi
+}
+
+public_key_of() {
+  awk -F= 'tolower($1) ~ /^[ \t]*privatekey[ \t]*$/ {
+    sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t#].*/, ""); print
+  }' "$1" | wg pubkey 2>/dev/null
+}
+
+# Everything but the keys. If it doesn't change, the keys can be swapped live.
+structure_of() {
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$1" |
+    grep -ivE '^(PrivateKey|PublicKey|PresharedKey)='
+}
+
+# Where the old and new configs wait. Next to the real one, because AppArmor only
+# lets wg and wg-quick read /etc/wireguard on Ubuntu.
+staging_dir() { echo "$(dirname "$1")/.rotate-$IFACE"; }
+
+# Replace the keys without restarting the interface. `wg syncconf` clears a
+# firewall mark the file doesn't mention, and wg-quick's full tunnel depends on
+# the one it set at runtime: without it, encrypted packets loop into the tunnel.
+swap_keys() {
+  local mark live
+  mark=$(wg show "$(device)" fwmark) || return 1
+  live=$(wg-quick strip "$1" | awk -v mark="$mark" '
+    tolower($0) ~ /^[ \t]*fwmark[ \t]*=/ { next }
+    { print }
+    tolower($0) ~ /^[ \t]*\[interface\]/ { print "FwMark = " mark }
+  ') || return 1
+  wg syncconf "$(device)" <(printf '%s\n' "$live")
+}
+
+# use_config new|old: make the interface run that config.
+use_config() {
+  local from=old
+  [[ $1 == old ]] && from=new
+  if [[ $(get mode) == swap ]]; then
+    swap_keys "$STAGING/$1/$IFACE.conf"
+    return
+  fi
+  # Fails if the interface is already gone, which is fine: `up` decides.
+  wg-quick down "$STAGING/$from/$IFACE.conf" || true
+  wg-quick up "$STAGING/$1/$IFACE.conf"
+}
+
+# install_config new|old: make that config the one used at the next boot.
+install_config() {
+  cp -p "$STAGING/$1/$IFACE.conf" "$STAGING/install" && mv -f "$STAGING/install" "$CONFIG" || return 1
+  sync & # A busy disk must not delay the answer to the commit.
+}
+
+# runs new|old: whether the interface is up with that config's key.
+runs() {
+  [[ $(wg show "$(device)" public-key 2>/dev/null) == "$(public_key_of "$STAGING/$1/$IFACE.conf")" ]]
+}
+
+# --- State shared between the worker and the commands -----------------------
+
+past() { (($(date +%s) >= $1)); }
+
+# Replace a file in one step, so readers never see half of it.
+put() {
+  printf '%s\n' "$2" >"$STATE/$1.tmp"
+  mv -f "$STATE/$1.tmp" "$STATE/$1"
+}
+
+get() { cat "$STATE/$1" 2>/dev/null || true; }
+
+worker_alive() {
+  local pid
+  pid=$(get pid)
+  [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null
+}
+
+# --- The worker -------------------------------------------------------------
+
+# finish STATE REASON: record the result and drop the key material.
+finish() {
+  put reason "$2"
+  put state "$1"
+  rm -rf "$STAGING" "$STATE/pid"
+}
+
+undo() {
+  local attempt committed=false
+  echo "rolling back: $1"
+  if [[ $(get state) == committed ]]; then committed=true; fi
+  put reason "$1"
+  put state reverting
+  for ((attempt = 1; attempt <= RESTORE_ATTEMPTS; attempt++)); do
+    # A failed PreDown leaves the old interface up, with nothing to restore.
+    if { ! $committed || install_config old; } && { runs old || use_config old; }; then
+      finish reverted "$1"
+      return
+    fi
+    sleep 5
+  done
+  finish failed "$1; the old config did not come back up either"
+}
+
+worker() {
+  local switch=$1 deadline=$2
+  set +e # A failing step has to reach undo, not end the worker.
+  while ! past "$switch" && [[ $(get request) != revert ]]; do sleep 1; done
+  if [[ $(get request) == revert ]]; then
+    finish reverted 'cancelled before the switch'
+    return
+  fi
+  if past "$deadline"; then # The machine was asleep.
+    finish reverted 'missed the switch'
+    return
+  fi
+
+  if ! use_config new; then
+    undo 'could not apply the new config'
+    return
+  fi
+  put state switched
+
+  while ! past "$deadline"; do
+    case $(get request) in
+      revert)
+        undo 'asked to go back'
+        return
+        ;;
+      commit)
+        if [[ $(get state) != committed ]] && install_config new; then
+          put state committed
+        fi
+        ;;
+    esac
+    sleep 1
+  done
+  if [[ $(get state) == committed ]]; then
+    finish committed ''
+  else
+    undo 'no confirmation before the deadline'
+  fi
+}
+
+# --- Commands ---------------------------------------------------------------
+
+cmd_check() {
+  local config running
+  command -v wg-quick >/dev/null || die 'wg-quick is not installed'
+  config=$(config_path) || die "there is no $IFACE.conf for wg-quick"
+  if [[ -L $config ]]; then die "$config is a symbolic link, which a commit would replace"; fi
+  if grep -iqE '^[[:space:]]*SaveConfig[[:space:]]*=[[:space:]]*true' "$config"; then
+    die "$config has SaveConfig = true, which would overwrite either config"
+  fi
+  running=$(wg show "$(device)" public-key 2>/dev/null) || die "$IFACE is not up"
+  # Otherwise a rollback would bring up something other than what runs now.
+  [[ $(public_key_of "$config") == "$running" ]] || die "$IFACE is running a key that is not in $config"
+  if worker_alive; then die 'another rotation is in progress'; fi
+  echo "epoch=$(date +%s)"
+  echo "public_key=$running"
+}
+
+cmd_stage() {
+  local id=$1 switch=$2 deadline=$3 mode=restart
+  cmd_check >/dev/null
+  if past "$switch"; then die 'too late: the switch time has passed'; fi
+  if ((deadline <= switch)) || ! past $((deadline - MAX_WAIT)); then die 'invalid deadline'; fi
+  CONFIG=$(config_path)
+  STAGING=$(staging_dir "$CONFIG")
+
+  rm -rf "$STATE" "$STAGING" # A reboot can leave the last one behind.
+  mkdir -p "$STATE" "$STAGING/old" "$STAGING/new"
+  trap 'rm -rf "$STATE" "$STAGING"' EXIT
+  cp -p "$CONFIG" "$STAGING/old/$IFACE.conf"
+  cat >"$STAGING/new/$IFACE.conf"
+  [[ -n $(public_key_of "$STAGING/new/$IFACE.conf") ]] || die 'the new config is not valid'
+  if [[ $(structure_of "$STAGING/old/$IFACE.conf") == "$(structure_of "$STAGING/new/$IFACE.conf")" ]]; then
+    mode=swap
+  fi
+  put mode "$mode"
+  put id "$id"
+  put state staged
+
+  # Survives the end of the SSH session that started it.
+  (
+    trap '' HUP
+    worker "$switch" "$deadline"
+  ) </dev/null >"$STATE/log" 2>&1 &
+  put pid "$!"
+  trap - EXIT
+  echo "mode=$mode"
+}
+
+cmd_status() {
+  if [[ $(get id) != "$1" ]]; then
+    echo 'state=none'
+    return
+  fi
+  echo "state=$(get state)"
+  echo "reason=$(get reason)"
+  if worker_alive; then echo 'worker=alive'; else echo 'worker=gone'; fi
+  { wg show "$(device)" latest-handshakes 2>/dev/null || true; } |
+    awk '$2 > 0 { print "handshake=" $1 }'
+}
+
+# request commit|revert ID: leave it for the worker, which looks every second. A
+# revert is final: a commit that was delayed on the way must not undo it.
+request() {
+  if [[ $(get id) == "$2" && $(get request) != revert ]] && worker_alive; then
+    put request "$1"
+  fi
+  cmd_status "$2"
+}
+
+is_id() { [[ $1 =~ ^[0-9a-f]{8}$ ]]; }
+is_epoch() { [[ $1 =~ ^[1-9][0-9]{0,11}$ ]]; }
+
+main() {
+  local command=${1:-} id=${3:-}
+  IFACE=${2:-}
+  [[ $IFACE =~ ^[A-Za-z0-9_][A-Za-z0-9_=+.-]{0,14}$ ]] || die 'invalid interface name'
+  readonly IFACE STATE=$RUN_DIR/$IFACE
+  ((EUID == 0)) || die 'must run as root'
+
+  case $command:$# in
+    check:2)
+      cmd_check
+      return
+      ;;
+    stage:5 | status:3 | commit:3 | revert:3) is_id "$id" || die 'invalid rotation id' ;;
+    *) die 'usage: wg-rotate-apply check|stage|status|commit|revert IFACE [ID [SWITCH DEADLINE]]' ;;
+  esac
+  case $command in
+    stage)
+      if ! is_epoch "$4" || ! is_epoch "$5"; then die 'invalid time'; fi
+      cmd_stage "$id" "$4" "$5"
+      ;;
+    status) cmd_status "$id" ;;
+    *) request "$command" "$id" ;;
+  esac
+}
+
+# Read whole before it runs, so replacing this file never affects a worker.
+{
+  main "$@"
+  exit
+}
