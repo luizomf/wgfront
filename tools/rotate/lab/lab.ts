@@ -5,6 +5,11 @@ import type { NetworkConfig } from '../../../src/lib/types';
 import { generateSet, type PeerOptions } from '../__tests__/fixtures';
 
 const IMAGE = 'wgfront-rotate-lab';
+
+/** Ways to break an ssh call, for `interceptSsh`. */
+export const REFUSE = 'echo "lab: connection lost" >&2; exit 255';
+export const HANG = 'exec sleep 60';
+export const LOSE_ANSWER = '/usr/bin/ssh "$@" >/dev/null; echo "lab: answer lost" >&2; exit 255';
 const HOSTS = ['hub1', 'hub2', 'laptop', 'server'] as const;
 export type HostName = (typeof HOSTS)[number];
 
@@ -124,16 +129,13 @@ export class Lab {
     await must(['exec', '--detach', this.container(host), 'bash', '-c', script]);
   }
 
-  /** Break the controller's ssh for one helper command on one host. */
-  async breakSsh(host: HostName, command: string, how: 'refuse' | 'hang' | 'lose the answer'): Promise<void> {
-    const effect = {
-      refuse: 'echo "lab: connection lost" >&2; exit 255',
-      hang: 'exec sleep 60',
-      'lose the answer': '/usr/bin/ssh "$@" >/dev/null; echo "lab: answer lost" >&2; exit 255',
-    }[how];
+  /** Run a script before the controller's ssh, for some helper commands on one host. */
+  async interceptSsh(host: HostName, scripts: Record<string, string>): Promise<void> {
     await this.sh('laptop', 'cat > /usr/local/bin/ssh; chmod 755 /usr/local/bin/ssh', [
       '#!/bin/sh',
-      `case "$*" in *"-- ${host} "*" ${command} "*) ${effect} ;; esac`,
+      'case "$*" in',
+      ...Object.entries(scripts).map(([command, script]) => `*"-- ${host} "*" ${command} "*) ${script} ;;`),
+      'esac',
       'exec /usr/bin/ssh "$@"',
       '',
     ].join('\n'));

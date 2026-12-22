@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { beforeAll, expect, it } from 'vitest';
 import { publicKeyOf } from '../plan';
-import { buildImage, Lab, until, type HostName } from './lab';
+import { buildImage, HANG, Lab, LOSE_ANSWER, REFUSE, until, type HostName } from './lab';
 
 const keyIn = (config: string) => publicKeyOf(config.match(/^PrivateKey = (.*)$/m)![1]);
 const diskOf = (config: string) => `${createHash('sha256').update(config).digest('hex')}  - 600 root`;
@@ -82,7 +82,7 @@ async function expectRestored(lab: Lab, before: Awaited<ReturnType<Lab['snapshot
 
 scenario('cancels a spoke it leaves out because its answer got lost', async (lab) => {
   const before = await lab.snapshot();
-  await lab.breakSsh('server', 'stage', 'lose the answer');
+  await lab.interceptSsh('server', { stage: LOSE_ANSWER });
   const { code, output } = await lab.rotate(await lab.generate());
   expect(code, output).toBe(3);
   expect(output).toMatch(/installed by hand:\n\s+server +lab: answer lost/);
@@ -144,7 +144,7 @@ scenario('reverts by itself when the controller dies after the switch', async (l
 
 scenario('takes the commit back when a hub never gets it', async (lab) => {
   const before = await lab.snapshot();
-  await lab.breakSsh('hub2', 'commit', 'hang');
+  await lab.interceptSsh('hub2', { commit: HANG });
   const { code, output } = await lab.rotate(await lab.generate());
   expect(code, output).toBe(1);
   expect(output).toMatch(/hub2 +did not confirm the commit/);
@@ -152,9 +152,25 @@ scenario('takes the commit back when a hub never gets it', async (lab) => {
   await lab.expectClean(output);
 });
 
+scenario('takes the commit back on Ctrl-C, even from a host behind the VPN', async (lab) => {
+  const before = await lab.snapshot();
+  // The server is the last to commit. Its slow revert has to arrive while the
+  // tunnels it goes through, the laptop's and hub1's, still have the new keys.
+  await lab.interceptSsh('server', {
+    commit: `answer=$(/usr/bin/ssh "$@"); echo "$answer"
+      case $answer in *state=committed*) pkill -INT -f '[r]otate.ts' ;; esac; exit`,
+    revert: 'sleep 3',
+  });
+  const { code, output } = await lab.rotate(await lab.generate());
+  expect(code, output).toBe(1);
+  expect(output).toContain('Interrupted, rolling back');
+  await expectRestored(lab, before);
+  await lab.expectClean(output);
+});
+
 scenario('switches nobody when a hub cannot prepare', async (lab) => {
   const before = await lab.snapshot();
-  await lab.breakSsh('hub2', 'stage', 'refuse');
+  await lab.interceptSsh('hub2', { stage: REFUSE });
   const { code, output } = await lab.rotate(await lab.generate());
   expect(code, output).toBe(1);
   expect(output).toMatch(/hub2 +lab: connection lost/);

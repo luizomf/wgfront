@@ -12,8 +12,8 @@ The site doesn't use it, and it is not part of the exported ZIP.
   interface whose config is in `/etc/wireguard` (or Homebrew's
   `etc/wireguard`).
 - **Your machine:** this repository, and Node.js 22.18 or newer from
-  [nodejs.org](https://nodejs.org) or a version manager. The Node packages of
-  Debian and Ubuntu can't run TypeScript files.
+  [nodejs.org](https://nodejs.org) or a version manager. Some Linux packages,
+  such as Ubuntu 26.04's, are built without TypeScript support and can't run it.
 - **SSH names:** each `NAME.conf` goes to the host that `ssh NAME` reaches,
   without asking for a password. Name the nodes on the site after your SSH
   aliases.
@@ -81,9 +81,10 @@ place and the interface stays up.
    through an `Endpoint`), the `--local` one, and those in `--must-succeed`.
    They must answer, and complete a handshake with each other using the new
    keys. A lone hub needs a handshake with at least one host.
-5. **Commit or revert.** If they do, every host writes the new config to disk.
-   If not, every host goes back. A host that doesn't hear the decision by the
-   deadline goes back alone.
+5. **Commit or revert.** If they do, every host writes the new config to disk,
+   the hubs first. If not, every host goes back, the hubs last, because others
+   may be reachable only through them. A host that doesn't hear the decision by
+   the deadline goes back alone.
 
 Other hosts never block the rotation. One that fails keeps its old keys, so the
 VPN no longer reaches it: put hosts you have no other way into in
@@ -107,6 +108,10 @@ still work.
   takes to tell every host, some may keep the new keys while the others go back.
   Losing a hub during the commit is handled: the others are told to revert.
   They can, until the deadline, so a new rotation has to wait for it.
+- **A host that has committed** needs to hear that it must go back. If one can't
+  be reached in those seconds, it keeps the new keys, and the tool names it.
+- **Losing power** within seconds of the commit can bring a host back with its
+  old config.
 - **Hosts that sleep** through the switch keep their old keys, and are listed.
 - **Failed `PostUp`.** When one fails, `wg-quick` removes the interface but does
   not undo the `PostUp` commands that ran before it, such as firewall rules.

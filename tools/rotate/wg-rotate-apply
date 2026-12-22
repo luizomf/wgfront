@@ -246,18 +246,11 @@ cmd_status() {
     awk '$2 > 0 { print "handshake=" $1 }'
 }
 
-# request commit|revert ID: ask the worker, and give it a moment to act.
+# request commit|revert ID: leave it for the worker, which looks every second. A
+# revert is final: a commit that was delayed on the way must not undo it.
 request() {
-  local attempt
-  if [[ $(get id) == "$2" ]] && worker_alive; then
+  if [[ $(get id) == "$2" && $(get request) != revert ]] && worker_alive; then
     put request "$1"
-    for ((attempt = 0; attempt < 5; attempt++)); do
-      case $(get state) in
-        reverted | failed) break ;;
-        committed) if [[ $1 == commit ]]; then break; fi ;;
-      esac
-      sleep 1
-    done
   fi
   cmd_status "$2"
 }

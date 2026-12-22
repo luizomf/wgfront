@@ -39,8 +39,9 @@ const SSH = [
 const CALL_TIMEOUT = 12;
 const RETRY_INTERVAL = 1;
 // Kept free before the deadline, after which a commit can't be taken back. Long
-// enough for one call to hang and another to get through.
-const ROLLBACK_TIME = 20;
+// enough for the spokes' turn, one call that hangs and another that gets through.
+const ROLLBACK_TIME = 25;
+const SPOKES_TURN = 8;
 
 interface Answer {
   ok: boolean;
@@ -177,12 +178,13 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
   };
 
   /**
-   * Repeat a request until the host reaches one of the states, and never past
-   * `until`. Each host retries alone, so one that hangs doesn't delay the rest.
-   * Returns the hosts that didn't get there, with their last answer.
+   * Repeat a request until the host's answer is good, and never past `until`.
+   * Each host retries alone, so one that hangs doesn't delay the rest. Returns
+   * the hosts that didn't get there, with their last answer.
    */
   const insist = async (
-    command: 'commit' | 'revert', hosts: Host[], states: string[], until: number, stop = () => false,
+    command: 'commit' | 'revert', hosts: Host[], isGood: (report: Report) => boolean,
+    until: number, stop = () => false,
   ) => {
     const missed = new Map<string, Report | undefined>();
     await Promise.all(hosts.map(async (host) => {
@@ -190,7 +192,7 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
       while (now() < until && !stop()) {
         const answer = await call(host, command, [id], '', Math.min(CALL_TIMEOUT, Math.max(until - now(), 0.1)));
         if (answer.ok) report = toReport(answer);
-        if (answer.ok && states.includes(field(answer, 'state'))) return;
+        if (answer.ok && report && isGood(report)) return;
         await sleep(RETRY_INTERVAL);
       }
       missed.set(host.name, report);
@@ -210,16 +212,33 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
     }
   };
 
+  // The others may be reachable only through these tunnels, so these are the
+  // first to commit and the last to go back.
+  const isOnTheWay = ({ name }: Host) => plan.hubs.includes(name) || name === options.local;
+  const isBack = ({ state }: Report) => state === 'none' || state === 'reverted';
+  const askedToCommit = new Set<string>();
+
+  const commit = async (hosts: Host[], until: number) => {
+    for (const { name } of hosts) askedToCommit.add(name);
+    const missed = await insist('commit', hosts, ({ state }) => state === 'committed', until, () => interrupted);
+    return [...missed.keys()];
+  };
+
   const rollBack = async (hosts: Host[], until: number) => {
-    const missed = await insist('revert', hosts, ['none', 'reverted'], until);
+    // Any answer means the request got there. A spoke loses its tunnel by obeying.
+    const spokes = hosts.filter((host) => !isOnTheWay(host));
+    const unaware = await insist('revert', spokes, () => true, Math.min(now() + SPOKES_TURN, until));
+    const told = new Set(spokes.map(({ name }) => name).filter((name) => !unaware.has(name)));
+    const missed = await insist('revert', hosts, isBack, until);
     if (missed.size === 0) {
       console.log('Every host is on its old keys.');
       return 1;
     }
     console.log('Rolled back, but check these hosts:');
     for (const [name, report] of missed) {
-      if (!report) say(name, 'does not answer; it should have gone back alone');
-      else if (report.state === 'committed') say(name, 'kept the new keys');
+      if (report?.state === 'committed') say(name, 'kept the new keys');
+      else if (!report && askedToCommit.has(name) && !told.has(name)) say(name, 'does not answer, and may have kept the new keys');
+      else if (!report) say(name, 'does not answer; it should have gone back alone');
       else say(name, `${report.state}: ${report.reason}`);
     }
     return 4;
@@ -266,7 +285,7 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
 
   // A host left out may have started its worker and lost only the answer. Cancel
   // it without waiting: it may be unreachable, and the others go on.
-  void insist('revert', prepared.filter(({ name }) => failed.has(name)), ['none', 'reverted'], deadline);
+  void insist('revert', prepared.filter(({ name }) => failed.has(name)), isBack, deadline);
 
   console.log('Waiting for the switch');
   while (now() < switchAt + 1 && !interrupted) await sleep(0.2);
@@ -288,7 +307,10 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
   }
 
   console.log('The new keys work, committing');
-  const uncommitted = [...(await insist('commit', plan.hosts, ['committed'], commitUntil, () => interrupted)).keys()];
+  const uncommitted = await commit(plan.hosts.filter(isOnTheWay), commitUntil);
+  if (uncommitted.length === 0) {
+    uncommitted.push(...await commit(plan.hosts.filter((host) => !isOnTheWay(host)), commitUntil));
+  }
   if (interrupted || uncommitted.some((name) => plan.required.has(name))) {
     for (const name of uncommitted) say(name, 'did not confirm the commit');
     console.log(interrupted ? 'Interrupted, rolling back' : 'A required host may not keep the new keys, rolling back');

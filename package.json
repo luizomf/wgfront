@@ -11,7 +11,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "test": "vitest run src/lib tools/rotate/__tests__",
-    "test:rotate": "vitest run tools/rotate/lab --maxConcurrency=10",
+    "test:rotate": "vitest run tools/rotate/lab --maxConcurrency=11",
     "test:e2e": "playwright test",
     "check": "astro check"
   },
