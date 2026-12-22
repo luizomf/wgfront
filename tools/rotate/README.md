@@ -113,7 +113,10 @@ still work.
 - **macOS is supported, but not covered by the tests.** They run the helper with
   the bash version macOS ships, on Linux. Try it on one Mac first.
 
-On each host, `/var/run/wg-rotate/wg0/log` (root only) says what happened.
+On each host, `/var/run/wg-rotate/wg0/log` (root only) says what happened. Both
+configs wait in `/etc/wireguard/.rotate-wg0`, protected like the real one, and
+are deleted when the rotation ends. If the host reboots in the middle, they stay
+there until the next rotation.
 
 ## Tests
 

@@ -10,8 +10,8 @@
 #
 # SWITCH and DEADLINE are epoch seconds on this host's clock. Only the detached
 # worker started by `stage` touches the interface; the other commands leave it a
-# request. The config in /etc stays the old one until the commit, and the staged
-# files live in /var/run, so a reboot before the commit is also a rollback.
+# request. IFACE.conf stays the old one until the commit, so a reboot before it
+# is also a rollback.
 #
 # Runs on macOS too, so it has to work with bash 3.2 and BSD tools.
 set -euo pipefail
@@ -59,38 +59,40 @@ structure_of() {
     grep -ivE '^(PrivateKey|PublicKey|PresharedKey)='
 }
 
+# Where the old and new configs wait. Next to the real one, because AppArmor only
+# lets wg and wg-quick read /etc/wireguard on Ubuntu.
+staging_dir() { echo "$(dirname "$1")/.rotate-$IFACE"; }
+
 # Replace the keys without restarting the interface. `wg syncconf` clears a
 # firewall mark the file doesn't mention, and wg-quick's full tunnel depends on
 # the one it set at runtime: without it, encrypted packets loop into the tunnel.
 swap_keys() {
-  local mark live=$STATE/live.conf
+  local mark live
   mark=$(wg show "$(device)" fwmark) || return 1
-  wg-quick strip "$1" | awk -v mark="$mark" '
+  live=$(wg-quick strip "$1" | awk -v mark="$mark" '
     tolower($0) ~ /^[ \t]*fwmark[ \t]*=/ { next }
     { print }
     tolower($0) ~ /^[ \t]*\[interface\]/ { print "FwMark = " mark }
-  ' >"$live" || return 1
-  wg syncconf "$(device)" "$live"
+  ') || return 1
+  wg syncconf "$(device)" <(printf '%s\n' "$live")
 }
 
 # use_config new|old: make the interface run that config.
 use_config() {
   local from=old
   [[ $1 == old ]] && from=new
-  if [[ $(<"$STATE/mode") == swap ]]; then
-    swap_keys "$STATE/$1/$IFACE.conf"
+  if [[ $(get mode) == swap ]]; then
+    swap_keys "$STAGING/$1/$IFACE.conf"
     return
   fi
   # Fails if the interface is already gone, which is fine: `up` decides.
-  wg-quick down "$STATE/$from/$IFACE.conf" || true
-  wg-quick up "$STATE/$1/$IFACE.conf"
+  wg-quick down "$STAGING/$from/$IFACE.conf" || true
+  wg-quick up "$STAGING/$1/$IFACE.conf"
 }
 
 # install_config new|old: make that config the one used at the next boot.
 install_config() {
-  local target
-  target=$(<"$STATE/path")
-  cp -p "$STATE/$1/$IFACE.conf" "$target.rotate" && mv -f "$target.rotate" "$target" && sync
+  cp -p "$STAGING/$1/$IFACE.conf" "$STAGING/install" && mv -f "$STAGING/install" "$CONFIG" && sync
 }
 
 # --- State shared between the worker and the commands -----------------------
@@ -117,7 +119,7 @@ worker_alive() {
 finish() {
   put reason "$2"
   put state "$1"
-  rm -rf "$STATE/old" "$STATE/new" "$STATE/live.conf"
+  rm -rf "$STAGING"
 }
 
 undo() {
@@ -194,22 +196,22 @@ cmd_check() {
 }
 
 cmd_stage() {
-  local id=$1 switch=$2 deadline=$3 config mode=restart
+  local id=$1 switch=$2 deadline=$3 mode=restart
   cmd_check >/dev/null
   if past "$switch"; then die 'too late: the switch time has passed'; fi
   if ((deadline <= switch)) || ! past $((deadline - MAX_WAIT)); then die 'invalid deadline'; fi
-  config=$(config_path)
+  CONFIG=$(config_path)
+  STAGING=$(staging_dir "$CONFIG")
 
-  rm -rf "$STATE"
-  mkdir -p "$STATE/old" "$STATE/new"
-  trap 'rm -rf "$STATE"' EXIT
-  cp -p "$config" "$STATE/old/$IFACE.conf"
-  cat >"$STATE/new/$IFACE.conf"
-  [[ -n $(public_key_of "$STATE/new/$IFACE.conf") ]] || die 'the new config is not valid'
-  if [[ $(structure_of "$STATE/old/$IFACE.conf") == "$(structure_of "$STATE/new/$IFACE.conf")" ]]; then
+  rm -rf "$STATE" "$STAGING" # A reboot can leave the last one behind.
+  mkdir -p "$STATE" "$STAGING/old" "$STAGING/new"
+  trap 'rm -rf "$STATE" "$STAGING"' EXIT
+  cp -p "$CONFIG" "$STAGING/old/$IFACE.conf"
+  cat >"$STAGING/new/$IFACE.conf"
+  [[ -n $(public_key_of "$STAGING/new/$IFACE.conf") ]] || die 'the new config is not valid'
+  if [[ $(structure_of "$STAGING/old/$IFACE.conf") == "$(structure_of "$STAGING/new/$IFACE.conf")" ]]; then
     mode=swap
   fi
-  put path "$config"
   put mode "$mode"
   put id "$id"
   put state staged
