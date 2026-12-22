@@ -11,7 +11,9 @@ The site doesn't use it, and it is not part of the exported ZIP.
 - **Hosts:** Linux or macOS, with SSH access, `sudo` and a running `wg-quick`
   interface whose config is in `/etc/wireguard` (or Homebrew's
   `etc/wireguard`).
-- **Your machine:** Node.js 22.18 or newer, and this repository.
+- **Your machine:** this repository, and Node.js 22.18 or newer from
+  [nodejs.org](https://nodejs.org) or a version manager. The Node packages of
+  Debian and Ubuntu can't run TypeScript files.
 - **SSH names:** each `NAME.conf` goes to the host that `ssh NAME` reaches,
   without asking for a password. Name the nodes on the site after your SSH
   aliases.

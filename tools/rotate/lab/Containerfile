@@ -1,24 +1,37 @@
 # One WireGuard host for the lab: sshd, wg-quick, the helper and the controller.
 # Build it from tools/rotate. Every key in the image is throwaway.
+#
+# Ubuntu, because its AppArmor profiles only let wg and wg-quick read
+# /etc/wireguard. They follow the paths of this image, so they apply here too
+# when the machine running the lab has them.
 FROM docker.io/library/bash:3.2 AS macos-bash
+# Ubuntu's own Node is built without TypeScript support.
+FROM docker.io/library/node:22-slim AS node
 
-FROM docker.io/library/alpine:3.23
-RUN apk add --no-cache bash iproute2 iptables nftables nodejs openssh procps sudo wireguard-tools
-COPY --from=macos-bash /usr/local/bin/bash /usr/local/bin/bash3.2
+FROM docker.io/library/ubuntu:26.04
+# apt downloads as another user by default, which a proxy on this machine may refuse.
+RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/lab \
+  && apt-get update && apt-get install -y --no-install-recommends \
+    iproute2 iptables libatomic1 libstdc++6 nftables openssh-client openssh-server procps sudo wireguard-tools \
+  && rm -rf /var/lib/apt/lists/*
 
-RUN ssh-keygen -A \
-  && adduser -D ops && sed -i 's/^ops:!/ops:*/' /etc/shadow \
+RUN mkdir -p /run/sshd && ssh-keygen -A \
+  && useradd --create-home --shell /bin/bash ops \
   && install -d -m 700 -o ops /home/ops/.ssh \
   && ssh-keygen -q -t ed25519 -N '' -f /home/ops/.ssh/id_ed25519 \
   && cp /home/ops/.ssh/id_ed25519.pub /home/ops/.ssh/authorized_keys \
   && chown -R ops /home/ops/.ssh \
   && echo 'ops ALL=(root) NOPASSWD: /usr/local/sbin/wg-rotate-apply' > /etc/sudoers.d/wg-rotate-apply
 
-COPY plan.ts rotate.ts /opt/rotate/
+# Run the helper with the bash version macOS ships (built for musl, so with its libraries).
+COPY --from=macos-bash /lib/ld-musl-* /lib/
+COPY --from=macos-bash /usr/lib/libncursesw.so.6 /usr/local/lib/
+COPY --from=macos-bash /usr/local/bin/bash /usr/local/bin/bash3.2
 COPY wg-rotate-apply /tmp/
-# Run the helper with the bash version macOS ships.
-RUN install -d /usr/local/sbin \
-  && sed '1s|.*|#!/usr/local/bin/bash3.2|' /tmp/wg-rotate-apply > /usr/local/sbin/wg-rotate-apply \
+RUN sed '1s|.*|#!/usr/local/bin/bash3.2|' /tmp/wg-rotate-apply > /usr/local/sbin/wg-rotate-apply \
   && chmod 755 /usr/local/sbin/wg-rotate-apply && rm /tmp/wg-rotate-apply
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/
+COPY plan.ts rotate.ts /opt/rotate/
 
 CMD ["/usr/sbin/sshd", "-D", "-e"]
