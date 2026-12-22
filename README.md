@@ -44,6 +44,7 @@ npm run dev      # dev server
 npm test         # run unit tests
 npm run check    # Astro / TypeScript checks
 npm run build    # static build → dist/
+npm run test:rotate  # tools/rotate, in rootless Podman containers
 ```
 
 Requires Node.js >= 22.12.0.
@@ -125,6 +126,14 @@ The [version 5 format reference](docs/structure-format.md) includes an example a
 field constraints for tools or infrastructure agents. This is a network blueprint,
 not an executable deployment plan. Share carefully: it still contains hostnames,
 IP addresses, and topology. It is not a backup of your current cryptographic keys.
+
+### Rotating a live network
+
+Installing new keys by hand breaks the network until every host has its new
+config. [`tools/rotate`](tools/rotate/README.md) is an optional, advanced
+command-line tool that switches all Linux and macOS hosts at once over SSH, and
+puts the old configs back if the new keys don't work. Read its security trade-off
+first: it needs a passwordless root helper on each host.
 
 ## DNS
 
@@ -248,6 +257,8 @@ src/
     zip.ts            ZIP download via fflate
   styles/           Global CSS (CRT cyberpunk theme)
   pages/            Single page (index.astro)
+tools/
+  rotate/           Optional key rotation over SSH, with automatic rollback
 ```
 
 ## License

@@ -1,0 +1,24 @@
+# One WireGuard host for the lab: sshd, wg-quick, the helper and the controller.
+# Build it from tools/rotate. Every key in the image is throwaway.
+FROM docker.io/library/bash:3.2 AS macos-bash
+
+FROM docker.io/library/alpine:3.23
+RUN apk add --no-cache bash iproute2 iptables nftables nodejs openssh procps sudo wireguard-tools
+COPY --from=macos-bash /usr/local/bin/bash /usr/local/bin/bash3.2
+
+RUN ssh-keygen -A \
+  && adduser -D ops && sed -i 's/^ops:!/ops:*/' /etc/shadow \
+  && install -d -m 700 -o ops /home/ops/.ssh \
+  && ssh-keygen -q -t ed25519 -N '' -f /home/ops/.ssh/id_ed25519 \
+  && cp /home/ops/.ssh/id_ed25519.pub /home/ops/.ssh/authorized_keys \
+  && chown -R ops /home/ops/.ssh \
+  && echo 'ops ALL=(root) NOPASSWD: /usr/local/sbin/wg-rotate-apply' > /etc/sudoers.d/wg-rotate-apply
+
+COPY plan.ts rotate.ts /opt/rotate/
+COPY wg-rotate-apply /tmp/
+# Run the helper with the bash version macOS ships.
+RUN install -d /usr/local/sbin \
+  && sed '1s|.*|#!/usr/local/bin/bash3.2|' /tmp/wg-rotate-apply > /usr/local/sbin/wg-rotate-apply \
+  && chmod 755 /usr/local/sbin/wg-rotate-apply && rm /tmp/wg-rotate-apply
+
+CMD ["/usr/sbin/sshd", "-D", "-e"]

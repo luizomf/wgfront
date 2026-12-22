@@ -1,0 +1,41 @@
+name: Test the rotation tool
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/rotate.yml
+      - package-lock.json
+      - package.json
+      - src/lib/**
+      - tools/rotate/**
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run check
+
+      - run: shellcheck tools/rotate/wg-rotate-apply
+
+      # The containers use the host's module, but can't load it.
+      - run: sudo modprobe wireguard
+
+      - run: npm run test:rotate

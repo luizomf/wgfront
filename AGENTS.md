@@ -16,7 +16,12 @@ npm test           # Vitest unit tests (src/lib)
 npm run check      # Astro / TypeScript checks
 npm run build      # static build to dist/
 npm run test:e2e   # Playwright on the built site (UI changes)
+npm run test:rotate  # tools/rotate in Podman containers (changes there or in the config output)
 ```
+
+`tools/rotate/` is an opt-in tool that changes live WireGuard hosts. Test it only
+through `npm run test:rotate`, never against a real interface. `wg-rotate-apply`
+runs on macOS too: bash 3.2, BSD tools, and `shellcheck` clean.
 
 A push to `main` deploys the live site through `.github/workflows/deploy.yml`
 (tests and build first), so run the checks before it lands there. Push directly
