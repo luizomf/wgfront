@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { dropHosts, findProblems, planRotation, type Host, type Report } from './plan.ts';
 
@@ -18,12 +18,13 @@ ssh reaches it.
   --must-succeed A,B   roll everyone back if one of these fails, as with hubs
   --interface NAME     WireGuard interface on every host (default: wg0)
   --lead SECONDS       time to prepare every host before the switch (default: 60)
-  --window SECONDS     how long hosts wait for the commit (default: 120)
+  --window SECONDS     how long hosts wait for the commit (default: 120, at least 60)
   --check              only check the configs and the hosts
   --help               show this help
 
 Exit status: 0 rotated, 1 nothing changed or rolled back, 2 wrong usage,
-3 rotated, but some hosts need their new config installed by hand.`;
+3 rotated, but some hosts need their new config installed by hand, 4 the
+rollback could not be confirmed everywhere: check the hosts it lists.`;
 
 const HELPER = ['sudo', '-n', '/usr/local/sbin/wg-rotate-apply'];
 const SSH = [
@@ -34,8 +35,12 @@ const SSH = [
   '-o', 'ControlPath=none',
   '--',
 ];
-const CALL_TIMEOUT = 12_000;
-const POLL_INTERVAL = 1_000;
+// In seconds, like every time in this file.
+const CALL_TIMEOUT = 12;
+const RETRY_INTERVAL = 1;
+// Kept free before the deadline, after which a commit can't be taken back. Long
+// enough for one call to hang and another to get through.
+const ROLLBACK_TIME = 20;
 
 interface Answer {
   ok: boolean;
@@ -91,7 +96,7 @@ function parseOptions(argv: string[]) {
     mustSucceed: names(values['must-succeed']),
     interface: values.interface,
     lead: parseSeconds(values.lead, 'lead', 10, 1200),
-    window: parseSeconds(values.window, 'window', 40, 1200),
+    window: parseSeconds(values.window, 'window', 60, 1200),
     check: values.check,
     help: values.help,
   };
@@ -104,25 +109,38 @@ function readConfigs(directory: string): Map<string, string> {
 }
 
 /** Run the root helper on a host. Never throws: a host that fails is an answer too. */
-function callHelper(host: string, local: string | undefined, args: string[], input = ''): Promise<Answer> {
+function callHelper(
+  host: string, local: string | undefined, args: string[], input: string, timeout: number,
+): Promise<Answer> {
   const [command, ...rest] = host === local ? [...HELPER, ...args] : [...SSH, host, ...HELPER, ...args];
   return new Promise((resolve) => {
     // Detached: Ctrl-C has to reach only this process, which then rolls back.
-    const child = spawn(command, rest, { detached: true, timeout: CALL_TIMEOUT, killSignal: 'SIGKILL' });
+    const child = spawn(command, rest, { detached: true });
+    const timer = setTimeout(() => {
+      // The whole group: a ProxyJump runs as a second ssh. Don't wait for them to die.
+      try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* Already gone, or sudo's. */ }
+      resolve({ ok: false, fields: [], error: 'timed out' });
+    }, timeout * 1000);
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
     child.stdin.on('error', () => {}); // The exit status already tells.
-    child.on('error', (error) => resolve({ ok: false, fields: [], error: error.message }));
-    child.on('close', (code) => resolve({
-      ok: code === 0,
-      fields: stdout.split('\n').filter((line) => line.includes('=')).map((line) => {
-        const split = line.indexOf('=');
-        return [line.slice(0, split), line.slice(split + 1)];
-      }),
-      error: stderr.trim().split('\n').at(-1) || (code === null ? 'timed out' : `exit status ${code}`),
-    }));
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve({ ok: false, fields: [], error: error.message });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({
+        ok: code === 0,
+        fields: stdout.split('\n').filter((line) => line.includes('=')).map((line) => {
+          const split = line.indexOf('=');
+          return [line.slice(0, split), line.slice(split + 1)];
+        }),
+        error: stderr.trim().split('\n').at(-1) || `exit status ${code}`,
+      });
+    });
     child.stdin.end(input);
   });
 }
@@ -138,6 +156,7 @@ function toReport(answer: Answer): Report {
 
 const clock = (epoch: number) => new Date(epoch * 1000).toLocaleTimeString();
 const now = () => Date.now() / 1000;
+const sleep = (seconds: number) => delay(seconds * 1000);
 
 function say(host: string, text: string) {
   console.log(`  ${host.padEnd(16)} ${text}`);
@@ -147,13 +166,36 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
   let plan = planRotation(readConfigs(options.directory), options);
   const id = randomBytes(4).toString('hex');
   const failed = new Map<string, string>();
-  const call = (host: Host, command: string, args: string[] = [], input = '') =>
-    callHelper(host.name, options.local, [command, options.interface, ...args], input);
+  const call = (host: Host, command: string, args: string[] = [], input = '', timeout = CALL_TIMEOUT) =>
+    callHelper(host.name, options.local, [command, options.interface, ...args], input, timeout);
 
   /** Ask every host at once; hosts that don't answer are left out of the result. */
-  const askAll = async (command: 'status' | 'commit' | 'revert', hosts = plan.hosts) => {
-    const answers = await Promise.all(hosts.map(async (host) => [host.name, await call(host, command, [id])] as const));
+  const askStatus = async () => {
+    const answers = await Promise.all(plan.hosts.map(async (host) =>
+      [host.name, await call(host, 'status', [id])] as const));
     return new Map(answers.filter(([, answer]) => answer.ok).map(([name, answer]) => [name, toReport(answer)]));
+  };
+
+  /**
+   * Repeat a request until the host reaches one of the states, and never past
+   * `until`. Each host retries alone, so one that hangs doesn't delay the rest.
+   * Returns the hosts that didn't get there, with their last answer.
+   */
+  const insist = async (
+    command: 'commit' | 'revert', hosts: Host[], states: string[], until: number, stop = () => false,
+  ) => {
+    const missed = new Map<string, Report | undefined>();
+    await Promise.all(hosts.map(async (host) => {
+      let report: Report | undefined;
+      while (now() < until && !stop()) {
+        const answer = await call(host, command, [id], '', Math.min(CALL_TIMEOUT, Math.max(until - now(), 0.1)));
+        if (answer.ok) report = toReport(answer);
+        if (answer.ok && states.includes(field(answer, 'state'))) return;
+        await sleep(RETRY_INTERVAL);
+      }
+      missed.set(host.name, report);
+    }));
+    return missed;
   };
 
   /** Go on without the hosts that failed to prepare; false when that can't work. */
@@ -169,22 +211,22 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
   };
 
   const rollBack = async (hosts: Host[], until: number) => {
-    let pending = hosts;
-    let reports = new Map<string, Report>();
-    while (pending.length > 0 && now() < until) {
-      reports = await askAll('revert', pending);
-      pending = pending.filter(({ name }) => !['none', 'reverted'].includes(reports.get(name)?.state ?? ''));
-      if (pending.length > 0) await sleep(POLL_INTERVAL);
+    const missed = await insist('revert', hosts, ['none', 'reverted'], until);
+    if (missed.size === 0) {
+      console.log('Every host is on its old keys.');
+      return 1;
     }
-    for (const { name } of pending) {
-      const report = reports.get(name);
-      say(name, report ? `${report.state}: ${report.reason}` : 'did not confirm the rollback; check that it went back alone');
+    console.log('Rolled back, but check these hosts:');
+    for (const [name, report] of missed) {
+      if (!report) say(name, 'does not answer; it should have gone back alone');
+      else if (report.state === 'committed') say(name, 'kept the new keys');
+      else say(name, `${report.state}: ${report.reason}`);
     }
-    console.log(pending.length > 0 ? 'Rolled back, except for the hosts above.' : 'Every host is on its old keys.');
-    return 1;
+    return 4;
   };
 
-  console.log(`Hubs: ${plan.hubs.join(', ')}. Must succeed: ${plan.hosts.map(({ name }) => name).filter((name) => plan.required.has(name)).join(', ')}.`);
+  const required = plan.hosts.map(({ name }) => name).filter((name) => plan.required.has(name));
+  console.log(`Hubs: ${plan.hubs.join(', ')}. Must succeed: ${required.join(', ')}.`);
   console.log('Checking hosts');
   const offsets = new Map<string, number>();
   await Promise.all(plan.hosts.map(async (host) => {
@@ -215,24 +257,29 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
     say(host.name, failed.get(host.name) ?? (field(answer, 'mode') === 'swap' ? 'swaps keys in place' : 'restarts the interface'));
   }));
   // Over a new connection, to know that the worker outlived the last one.
-  const staged = await askAll('status');
+  const staged = await askStatus();
   for (const { name } of plan.hosts) {
     if (!failed.has(name) && !staged.get(name)?.alive) failed.set(name, 'its worker did not stay up');
   }
   const prepared = plan.hosts;
   if (!dropFailed()) return rollBack(prepared, rollBackUntil);
 
-  console.log('Waiting for the switch');
-  while (now() < switchAt + 1 && !interrupted) await sleep(200);
+  // A host left out may have started its worker and lost only the answer. Cancel
+  // it without waiting: it may be unreachable, and the others go on.
+  void insist('revert', prepared.filter(({ name }) => failed.has(name)), ['none', 'reverted'], deadline);
 
-  const verifyUntil = switchAt + options.window / 2;
-  const commitUntil = switchAt + options.window * 3 / 4;
+  console.log('Waiting for the switch');
+  while (now() < switchAt + 1 && !interrupted) await sleep(0.2);
+
+  // The last status call may take its whole timeout and still leave half to commit.
+  const commitUntil = deadline - ROLLBACK_TIME;
+  const verifyUntil = switchAt + (commitUntil - CALL_TIMEOUT - switchAt) / 2;
   let problems = findProblems(plan, new Map());
   while (!interrupted) {
-    problems = findProblems(plan, await askAll('status'));
+    problems = findProblems(plan, await askStatus());
     const hopeless = problems.some(({ blocking, final }) => blocking && final);
     if (problems.length === 0 || hopeless || now() >= verifyUntil) break;
-    await sleep(POLL_INTERVAL);
+    await sleep(RETRY_INTERVAL);
   }
   for (const { host, text } of problems) say(host, text);
   if (interrupted || problems.some(({ blocking }) => blocking)) {
@@ -241,19 +288,14 @@ async function rotate(options: ReturnType<typeof parseOptions>): Promise<number>
   }
 
   console.log('The new keys work, committing');
-  let uncommitted = plan.hosts;
-  while (uncommitted.length > 0 && now() < commitUntil && !interrupted) {
-    const reports = await askAll('commit', uncommitted);
-    uncommitted = uncommitted.filter(({ name }) => reports.get(name)?.state !== 'committed');
-    if (uncommitted.length > 0) await sleep(POLL_INTERVAL);
-  }
-  if (uncommitted.some(({ name }) => plan.required.has(name))) {
-    for (const { name } of uncommitted) say(name, 'did not confirm the commit');
-    console.log('A required host may not keep the new keys, rolling back');
+  const uncommitted = [...(await insist('commit', plan.hosts, ['committed'], commitUntil, () => interrupted)).keys()];
+  if (interrupted || uncommitted.some((name) => plan.required.has(name))) {
+    for (const name of uncommitted) say(name, 'did not confirm the commit');
+    console.log(interrupted ? 'Interrupted, rolling back' : 'A required host may not keep the new keys, rolling back');
     return rollBack(prepared, rollBackUntil);
   }
 
-  for (const { name } of uncommitted) failed.set(name, 'did not confirm the commit');
+  for (const name of uncommitted) failed.set(name, 'did not confirm the commit');
   for (const { host, text } of problems) if (!failed.has(host)) failed.set(host, `committed, but ${text}`);
   console.log(`Rotated ${plan.hosts.length - uncommitted.length} of ${everyone.length} automated hosts.`);
   if (failed.size + plan.manual.length > 0) {
@@ -275,10 +317,11 @@ async function main(): Promise<number> {
   return rotate(options);
 }
 
+// Exit explicitly: a call that timed out may still be running.
 try {
-  process.exitCode = await main();
+  process.exit(await main());
 } catch (error) {
   console.error((error as Error).message);
   if (error instanceof UsageError) console.error('Try --help.');
-  process.exitCode = error instanceof UsageError ? 2 : 1;
+  process.exit(error instanceof UsageError ? 2 : 1);
 }

@@ -92,7 +92,13 @@ use_config() {
 
 # install_config new|old: make that config the one used at the next boot.
 install_config() {
-  cp -p "$STAGING/$1/$IFACE.conf" "$STAGING/install" && mv -f "$STAGING/install" "$CONFIG" && sync
+  cp -p "$STAGING/$1/$IFACE.conf" "$STAGING/install" && mv -f "$STAGING/install" "$CONFIG" || return 1
+  sync & # A busy disk must not delay the answer to the commit.
+}
+
+# runs new|old: whether the interface is up with that config's key.
+runs() {
+  [[ $(wg show "$(device)" public-key 2>/dev/null) == "$(public_key_of "$STAGING/$1/$IFACE.conf")" ]]
 }
 
 # --- State shared between the worker and the commands -----------------------
@@ -119,7 +125,7 @@ worker_alive() {
 finish() {
   put reason "$2"
   put state "$1"
-  rm -rf "$STAGING"
+  rm -rf "$STAGING" "$STATE/pid"
 }
 
 undo() {
@@ -129,7 +135,8 @@ undo() {
   put reason "$1"
   put state reverting
   for ((attempt = 1; attempt <= RESTORE_ATTEMPTS; attempt++)); do
-    if { ! $committed || install_config old; } && use_config old; then
+    # A failed PreDown leaves the old interface up, with nothing to restore.
+    if { ! $committed || install_config old; } && { runs old || use_config old; }; then
       finish reverted "$1"
       return
     fi
@@ -184,6 +191,7 @@ cmd_check() {
   local config running
   command -v wg-quick >/dev/null || die 'wg-quick is not installed'
   config=$(config_path) || die "there is no $IFACE.conf for wg-quick"
+  if [[ -L $config ]]; then die "$config is a symbolic link, which a commit would replace"; fi
   if grep -iqE '^[[:space:]]*SaveConfig[[:space:]]*=[[:space:]]*true' "$config"; then
     die "$config has SaveConfig = true, which would overwrite either config"
   fi

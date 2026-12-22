@@ -72,7 +72,7 @@ place and the interface stays up.
 
 1. **Check.** The configs must be one complete generation: every peer matches
    another file, with the same preshared key at both ends. Every host must be
-   running the config it has on disk, because that is what a rollback restores.
+   running the key it has on disk, because that file is what a rollback restores.
 2. **Stage.** While the old network still works, each host gets its new config
    and starts a worker that waits for the time of the switch.
 3. **Switch.** All workers switch at the same moment, without SSH. That is why
@@ -85,8 +85,10 @@ place and the interface stays up.
    If not, every host goes back. A host that doesn't hear the decision by the
    deadline goes back alone.
 
-Other hosts never block the rotation. One that fails is listed at the end, and
-you install its file by hand:
+Other hosts never block the rotation. One that fails keeps its old keys, so the
+VPN no longer reaches it: put hosts you have no other way into in
+`--must-succeed`. The failed ones are listed at the end, and you install their
+files by hand:
 
 ```sh
 sudo wg-quick down wg0
@@ -104,12 +106,16 @@ still work.
 - **The commit is not instantaneous.** If your machine dies in the second it
   takes to tell every host, some may keep the new keys while the others go back.
   Losing a hub during the commit is handled: the others are told to revert.
+  They can, until the deadline, so a new rotation has to wait for it.
 - **Hosts that sleep** through the switch keep their old keys, and are listed.
 - **Failed `PostUp`.** When one fails, `wg-quick` removes the interface but does
   not undo the `PostUp` commands that ran before it, such as firewall rules.
 - **Changes made only at runtime** (`wg set`) are lost, in a commit or a
   rollback.
-- **`SaveConfig = true`** is refused: it would overwrite the config on disk.
+- **`SaveConfig = true`** is refused, because it would overwrite the config on
+  disk. So is a config that is a symbolic link, because the commit replaces it.
+- **On macOS, whoever owns Homebrew** can change the `wg-quick` that the helper
+  runs as root. If that isn't the account in the sudoers rule, it gets root too.
 - **macOS is supported, but not covered by the tests.** They run the helper with
   the bash version macOS ships, on Linux. Try it on one Mac first.
 
@@ -122,7 +128,7 @@ there until the next rotation.
 
 ```sh
 npm test             # decisions: what takes part, what counts as working
-npm run test:rotate  # real rotations, about a minute
+npm run test:rotate  # real rotations, about two minutes
 ```
 
 The second one needs Linux with rootless Podman and the WireGuard kernel module.

@@ -124,11 +124,16 @@ export class Lab {
     await must(['exec', '--detach', this.container(host), 'bash', '-c', script]);
   }
 
-  /** Make the controller's ssh fail for one helper command on one host. */
-  async breakSsh(host: HostName, command: string): Promise<void> {
+  /** Break the controller's ssh for one helper command on one host. */
+  async breakSsh(host: HostName, command: string, how: 'refuse' | 'hang' | 'lose the answer'): Promise<void> {
+    const effect = {
+      refuse: 'echo "lab: connection lost" >&2; exit 255',
+      hang: 'exec sleep 60',
+      'lose the answer': '/usr/bin/ssh "$@" >/dev/null; echo "lab: answer lost" >&2; exit 255',
+    }[how];
     await this.sh('laptop', 'cat > /usr/local/bin/ssh; chmod 755 /usr/local/bin/ssh', [
       '#!/bin/sh',
-      `case "$*" in *"-- ${host} "*" ${command} "*) echo "lab: connection lost" >&2; exit 255 ;; esac`,
+      `case "$*" in *"-- ${host} "*" ${command} "*) ${effect} ;; esac`,
       'exec /usr/bin/ssh "$@"',
       '',
     ].join('\n'));
@@ -141,7 +146,7 @@ export class Lab {
       this.sh('laptop', `cat > /home/ops/new/${host}.conf`, text)));
     return podman(['exec', '--user', 'ops', '--env', 'HOME=/home/ops', '--env', 'PATH=/usr/local/bin:/usr/bin:/bin',
       this.container('laptop'), 'node', '/opt/rotate/rotate.ts',
-      '--local', 'laptop', '--lead', '10', '--window', '40', ...options, '/home/ops/new']);
+      '--local', 'laptop', '--lead', '10', '--window', '60', ...options, '/home/ops/new']);
   }
 
   /** The key each host runs, and what identifies its interface and its config on disk. */
@@ -170,7 +175,7 @@ export class Lab {
 
   /** Every worker is done, and neither it nor the controller left key material behind. */
   async expectClean(output: string): Promise<void> {
-    await Promise.all(HOSTS.map((host) => until(`the worker on ${host} ends`, 60, async () =>
+    await Promise.all(HOSTS.map((host) => until(`the worker on ${host} ends`, 80, async () =>
       (await this.sh(host, 'pgrep -f "[w]g-rotate-apply stage" || true')) === '')));
     const leftovers = await Promise.all(HOSTS.map((host) =>
       this.sh(host, 'find /run/wg-rotate /etc/wireguard -type f ! -path /etc/wireguard/wg0.conf -exec cat {} + 2>/dev/null || true')));

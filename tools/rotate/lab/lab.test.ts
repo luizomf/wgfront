@@ -15,7 +15,7 @@ function scenario(name: string, test: (lab: Lab) => Promise<void>) {
     } finally {
       await lab.stop();
     }
-  }, 150_000);
+  }, 180_000);
 }
 
 beforeAll(buildImage, 300_000);
@@ -80,6 +80,17 @@ async function expectRestored(lab: Lab, before: Awaited<ReturnType<Lab['snapshot
   await lab.expectTunnel();
 }
 
+scenario('cancels a spoke it leaves out because its answer got lost', async (lab) => {
+  const before = await lab.snapshot();
+  await lab.breakSsh('server', 'stage', 'lose the answer');
+  const { code, output } = await lab.rotate(await lab.generate());
+  expect(code, output).toBe(3);
+  expect(output).toMatch(/installed by hand:\n\s+server +lab: answer lost/);
+  expect(await lab.sh('server', 'cat /run/wg-rotate/wg0/reason')).toBe('cancelled before the switch');
+  expect((await lab.snapshot()).server).toEqual(before.server);
+  await lab.expectClean(output);
+});
+
 scenario('reverts everyone when a hub does not come back', async (lab) => {
   const before = await lab.snapshot();
   await lab.sh('hub2', 'iptables -A INPUT -i eth0 -p udp --dport 51820 -j DROP; iptables -A OUTPUT -o eth0 -p udp -j DROP');
@@ -103,6 +114,17 @@ scenario('reverts everyone when one host fails halfway through its switch', asyn
   await lab.expectClean(output);
 });
 
+scenario('reverts everyone when a hub cannot take its old interface down', async (lab) => {
+  await lab.sh('hub1', "sed -i '/^ListenPort/a PreDown = false' /etc/wireguard/wg0.conf");
+  const before = await lab.snapshot();
+  const { code, output } = await lab.rotate(await lab.generate({}, { mtu: 1380 }));
+  expect(code, output).toBe(1);
+  expect(output).toMatch(/hub1 +revert\w+: could not apply the new config/);
+  expect((await lab.snapshot()).hub1).toEqual(before.hub1);
+  await expectRestored(lab, before, false);
+  await lab.expectClean(output);
+});
+
 scenario('reverts by itself when the controller dies after the switch', async (lab) => {
   const before = await lab.snapshot();
   const configs = await lab.generate();
@@ -122,7 +144,7 @@ scenario('reverts by itself when the controller dies after the switch', async (l
 
 scenario('takes the commit back when a hub never gets it', async (lab) => {
   const before = await lab.snapshot();
-  await lab.breakSsh('hub2', 'commit');
+  await lab.breakSsh('hub2', 'commit', 'hang');
   const { code, output } = await lab.rotate(await lab.generate());
   expect(code, output).toBe(1);
   expect(output).toMatch(/hub2 +did not confirm the commit/);
@@ -132,7 +154,7 @@ scenario('takes the commit back when a hub never gets it', async (lab) => {
 
 scenario('switches nobody when a hub cannot prepare', async (lab) => {
   const before = await lab.snapshot();
-  await lab.breakSsh('hub2', 'stage');
+  await lab.breakSsh('hub2', 'stage', 'refuse');
   const { code, output } = await lab.rotate(await lab.generate());
   expect(code, output).toBe(1);
   expect(output).toMatch(/hub2 +lab: connection lost/);
