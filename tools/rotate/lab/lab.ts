@@ -1,5 +1,12 @@
-/** A throwaway WireGuard network: four rootless containers that only see each other. */
+/**
+ * A throwaway WireGuard network: four rootless containers that only see each other.
+ *
+ * Image, containers and scratch live in memory, and nothing goes to the journal:
+ * on disk, one run writes gigabytes, which wears out an SSD for no reason.
+ */
 import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statfsSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { NetworkConfig } from '../../../src/lib/types';
 import { generateSet, type PeerOptions } from '../__tests__/fixtures';
@@ -13,14 +20,31 @@ export const LOSE_ANSWER = '/usr/bin/ssh "$@" >/dev/null; echo "lab: answer lost
 const HOSTS = ['hub1', 'hub2', 'laptop', 'server'] as const;
 export type HostName = (typeof HOSTS)[number];
 
+const MEMORY = '/dev/shm';
+// In memory too, but small. Podman's network helper may only write here on Ubuntu.
+const RUNTIME = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid!()}`;
+// A full run peaks at 1.5 GB. What doesn't fit would be swapped, back to the disk.
+const NEEDED_MB = 2000;
+/** The name of this run's folder in both places. */
+let store = '';
+
 interface Result {
   code: number | null;
   output: string;
 }
 
+/** Run podman in the lab's own store. */
 function podman(args: string[], input = ''): Promise<Result> {
+  return runPodman([
+    '--root', `${MEMORY}/${store}/root`, '--runroot', `${RUNTIME}/${store}`,
+    // No journal entry for every command, nor a systemd scope for every container.
+    '--events-backend', 'none', '--cgroup-manager', 'cgroupfs', ...args,
+  ], input);
+}
+
+function runPodman(args: string[], input = ''): Promise<Result> {
   return new Promise((resolve, reject) => {
-    const child = spawn('podman', args);
+    const child = spawn('podman', args, { env: { ...process.env, TMPDIR: `${MEMORY}/${store}/tmp` } });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { output += chunk; });
@@ -36,9 +60,46 @@ async function must(args: string[], input?: string): Promise<string> {
   return output;
 }
 
-export async function buildImage(): Promise<void> {
+function freeMemoryMb(): number {
+  const available = Number(readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s+(\d+)/m)![1]) / 1024;
+  const { bavail, bsize } = statfsSync(MEMORY);
+  return Math.min(available, (bavail * bsize) / 1024 ** 2);
+}
+
+/** Stop the store's containers and give the memory back. */
+async function removeStore(): Promise<Result> {
+  await podman(['rm', '--force', '--time', '0', '--all']);
+  // The files belong to the containers' users, so only this can delete them. Not
+  // through the store itself, which would be in use.
+  return runPodman(['unshare', 'rm', '-rf', `${MEMORY}/${store}`, `${RUNTIME}/${store}`]);
+}
+
+/** A run that was interrupted can't clean up, so the next one does. */
+async function removeStaleStores(): Promise<void> {
+  for (const name of readdirSync(MEMORY)) {
+    const pid = name.match(/^wgfront-lab-(\d+)-/)?.[1];
+    if (!pid || existsSync(`/proc/${pid}`)) continue;
+    store = name;
+    await removeStore();
+  }
+}
+
+/** Build the image every host runs, in a store of its own in memory. */
+export async function openStore(): Promise<void> {
+  await removeStaleStores();
+  const free = Math.floor(freeMemoryMb());
+  if (free < NEEDED_MB) throw new Error(`the lab runs in memory and needs ${NEEDED_MB} MB free; there are ${free}`);
+  store = basename(mkdtempSync(`${MEMORY}/wgfront-lab-${process.pid}-`));
+  mkdirSync(`${MEMORY}/${store}/tmp`);
   const context = fileURLToPath(new URL('..', import.meta.url));
-  await must(['build', '--quiet', '--tag', IMAGE, '--file', `${context}/lab/Containerfile`, context]);
+  await must(['build', '--quiet', '--layers=false', '--tag', IMAGE,
+    '--build-context', `node=${dirname(process.execPath)}`, '--file', `${context}/lab/Containerfile`, context]);
+}
+
+export async function closeStore(): Promise<void> {
+  if (!store) return;
+  const { code, output } = await removeStore();
+  if (code !== 0) throw new Error(`${MEMORY}/${store} is still using memory\n${output}`);
 }
 
 export async function until(description: string, seconds: number, check: () => Promise<boolean>): Promise<void> {
@@ -76,7 +137,7 @@ export class Lab {
   private async up(): Promise<void> {
     await must(['network', 'create', '--internal', this.name]);
     await Promise.all(HOSTS.map(async (host) => {
-      await must(['run', '--detach', '--name', this.container(host), '--hostname', host, '--network', this.name,
+      await must(['run', '--detach', '--log-driver', 'none', '--name', this.container(host), '--hostname', host, '--network', this.name,
         '--cap-add', 'NET_ADMIN', '--security-opt', 'unmask=/proc/sys', '--sysctl', 'net.ipv4.ip_forward=1', IMAGE]);
       this.endpoints.set(host, await must(['inspect', '--format',
         '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', this.container(host)]));
