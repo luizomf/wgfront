@@ -58,6 +58,8 @@ say 'forwarding after down' "$(in_ns gateway sysctl -n net.ipv4.ip_forward)"
 # The commands in the file's comments, on a server that never had the tunnel.
 fresh() {
   in_ns gateway sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0 net.ipv6.conf.up0.accept_ra=1
+  # The kernel never drops a route that already survived once, so get a new one.
+  in_ns gateway ip -6 route del default
   wait_route
 }
 commands() {
