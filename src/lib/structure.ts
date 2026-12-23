@@ -1,6 +1,6 @@
 import type { NetworkConfig, Peer } from './types';
 import { isValidIp, isValidOctet, isValidPort, isValidSubnet } from './validators';
-import { DEFAULT_DNS, parseDnsServers } from './dns';
+import { DEFAULT_DNS, isIPv4, parseDnsServers } from './dns';
 import { validateMtu } from './mtu';
 import { validateExtraAllowedIps } from './allowed-ips';
 
@@ -111,7 +111,7 @@ export function parseStructure(json: string): NetworkStructure {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) invalid('nome do nó');
     text(peer.label, 'rótulo', 128);
     const lanIp = text(peer.lanIp, 'IP local');
-    if (lanIp && !isValidIp(lanIp)) invalid('IP local');
+    if (lanIp && !isIPv4(lanIp)) invalid('IP local');
     endpoint(peer.publicEndpointIp);
     if (typeof peer.wgOctet !== 'number' || !isValidOctet(peer.wgOctet)) invalid('octeto WireGuard');
     if (ids.has(peerId) || octets.has(peer.wgOctet) || names.has(name.toLowerCase())) invalid('identificador, nome ou octeto duplicado');

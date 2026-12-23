@@ -3,7 +3,7 @@ import { isValidIp } from './validators';
 
 export const DEFAULT_DNS = '1.1.1.1, 1.0.0.1, 2606:4700:4700::1111, 2606:4700:4700::1001';
 
-function isIPv4(value: string): boolean {
+export function isIPv4(value: string): boolean {
   return isValidIp(value) && value.split('.').every((part) => String(Number(part)) === part);
 }
 

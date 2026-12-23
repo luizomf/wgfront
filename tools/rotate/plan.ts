@@ -71,10 +71,15 @@ export function publicKeyOf(privateKey: string): string {
   return Buffer.from(x!, 'base64url').toString('base64');
 }
 
+// The generator writes this above an Endpoint that only works on the same LAN. Such a
+// peer may be asleep or away, so the rotation can't count on reaching it.
+const LAN_ENDPOINT = '# Endpoint da rede local';
+
 /** Split a wg-quick config into sections of lowercase keys; repeated keys keep the last value. */
 function parseSections(text: string): { name: string; values: Map<string, string> }[] {
   const sections: { name: string; values: Map<string, string> }[] = [];
   for (const rawLine of text.split('\n')) {
+    if (rawLine.startsWith(LAN_ENDPOINT)) sections.at(-1)?.values.set('lan', 'yes');
     const line = rawLine.replace(/#.*/, '').trim();
     const header = line.match(/^\[(\w+)\]$/);
     const setting = line.match(/^(\w+)\s*=\s*(.*)$/);
@@ -91,7 +96,7 @@ function parseConfig(name: string, text: string): ParsedConfig {
   const blocks = sections.filter((section) => section.name === 'peer').map(({ values }): PeerBlock => ({
     publicKey: values.get('publickey') ?? '',
     presharedKey: values.get('presharedkey') ?? '',
-    hasEndpoint: values.has('endpoint'),
+    hasEndpoint: values.has('endpoint') && !values.has('lan'),
     keepsAlive: !['0', 'off'].includes(values.get('persistentkeepalive') ?? 'off'),
   }));
   try {
