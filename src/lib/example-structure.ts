@@ -34,7 +34,7 @@ const example: NetworkStructure = {
       mtu: null,
       extraAllowedIPs: [],
       dns: null,
-      name: 'exit-alternative',
+      name: 'exit-alt',
       label: 'Saída alternativa do celular (sem failover automático)',
       lanIp: '',
       publicEndpointIp: '198.51.100.20',

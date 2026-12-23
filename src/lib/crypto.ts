@@ -37,10 +37,12 @@ export async function generateKeyPair(): Promise<KeyPair> {
   };
 }
 
-export function isX25519Supported(): boolean {
-  return (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.subtle !== 'undefined' &&
-    typeof crypto.subtle.generateKey === 'function'
-  );
+/** Older browsers have Web Crypto but refuse this algorithm, so ask for a key. */
+export async function isX25519Supported(): Promise<boolean> {
+  try {
+    await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits']);
+    return true;
+  } catch {
+    return false;
+  }
 }

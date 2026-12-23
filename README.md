@@ -68,9 +68,9 @@ structure round-trips, and mobile layout.
 
 X25519 key generation requires:
 
-- Chrome 113+
+- Chrome 133+
 - Firefox 130+
-- Safari 17.4+
+- Safari 17+
 
 ## How It Works
 
@@ -78,7 +78,7 @@ X25519 key generation requires:
 2. Choose topology: **mesh**, **hub-spoke**, or **hybrid**; assign hub/spoke or server/client roles
 3. Select a default gateway (or a per-node override) for hub-spoke subnet routing or **full tunnel**
 4. Keys are generated client-side via `crypto.subtle.generateKey({ name: 'X25519' })`
-5. Download configs and deploy to your machines with `wg-quick`
+5. Download configs and deploy to your machines with `wg-quick`. It names the interface after the file and accepts up to 15 characters, so install a longer one as, say, `wg0.conf`
 
 ## Try a Fictitious Network
 
@@ -87,7 +87,7 @@ Click **Load Example** at the top of the page. It creates six nodes in hybrid mo
 | Node | Purpose |
 |------|---------|
 | `exit-primary` | Default internet gateway with NAT on `ens3` |
-| `exit-alternative` | Second NAT exit on `eth0`, explicitly selected by the phone; not automatic failover |
+| `exit-alt` | Second NAT exit on `eth0`, explicitly selected by the phone; not automatic failover |
 | `services-vps` | Directly connected server without NAT |
 | `laptop` | LAN client using full tunnel through the network's default gateway |
 | `phone` | Roaming client using full tunnel through its per-node gateway override |
@@ -235,7 +235,7 @@ A gateway is required for **full tunnel in every mode**, and for **split-tunnel 
 
 Only one peer owns each default or WG subnet prefix in a config. More-specific host routes keep traffic to other servers direct. Multiple hubs do **not** imply automatic failover or load balancing.
 
-The **NAT Gateway** checkbox generates Linux firewall hooks; it does not choose any node's route. Gateways need IPv4/IPv6 forwarding and appropriate firewall rules. Internet egress also needs NAT or upstream routing appropriate to the assigned addresses. Hub-spoke relays without NAT still need forwarding/firewall configuration, managed separately. The generator does not inspect or configure remote hosts.
+The **NAT Gateway** checkbox generates Linux firewall hooks; it does not choose any node's route. Gateways need IPv4/IPv6 forwarding and appropriate firewall rules. Internet egress also needs NAT or upstream routing appropriate to the assigned addresses. Hub-spoke relays without NAT still need forwarding/firewall configuration, managed separately. The hooks call `iptables`, `ip6tables` and `sysctl`, which a minimal Debian or Ubuntu lacks: without them `wg-quick up` fails and removes the tunnel. Forwarding stays on after `wg-quick down`, since Docker and other VPNs may need it. A `DNS` line needs the `resolvconf` command on Linux. The generator does not inspect or configure remote hosts.
 
 LAN destinations such as `192.168.0.x` normally keep using the existing local LAN route; the generator does not advertise that LAN subnet. Using another client's **WireGuard IP** is different: hybrid full-tunnel clients send it through their gateway, while hybrid split-tunnel clients have no route ownership for that destination. No automatic LAN/roaming endpoint discovery is performed.
 

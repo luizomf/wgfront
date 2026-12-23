@@ -24,6 +24,8 @@ describe('fictitious example structure', () => {
     expect(example.peers.some((peer) => peer.fullTunnel && peer.gatewayId)).toBe(true);
     expect(example.peers.some((peer) => peer.fullTunnel && !peer.gatewayId)).toBe(true);
     expect(example.peers.some((peer) => peer.role === 'spoke' && !peer.fullTunnel)).toBe(true);
+    // wg-quick names the interface after the file and refuses anything longer.
+    for (const peer of example.peers) expect(peer.name).toMatch(/^[a-zA-Z0-9_=+.-]{1,15}$/);
     for (const peer of example.peers.filter((peer) => peer.publicEndpointIp)) {
       expect(peer.publicEndpointIp).toMatch(/^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$/);
     }
