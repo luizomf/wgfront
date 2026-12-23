@@ -8,9 +8,15 @@
   </div>
   <p id="peer-change-error" role="alert" hidden></p>
   <div class="peers__grid" id="peers-container"></div>
-  <p class="peers__empty text-muted" id="peers-empty">
-    Nenhum nó ainda. Clique em [+ ADICIONAR NÓ] para começar.
-  </p>
+  <div class="peers__empty text-muted" id="peers-empty">
+    <p>Nenhum nó ainda. Cada máquina da sua VPN é um nó:</p>
+    <ol>
+      <li>Crie um para cada máquina em <span>[+ ADICIONAR NÓ]</span>. As chaves saem prontas.</li>
+      <li>Informe o endpoint público da máquina que recebe as conexões.</li>
+      <li>Baixe tudo no fim da página: sai um arquivo para cada máquina.</li>
+    </ol>
+    <p>Quer ver antes como fica? Use <span>[CARREGAR EXEMPLO]</span>, no topo.</p>
+  </div>
 </section>
 
 <style>
@@ -34,9 +40,23 @@
   }
 
   .peers__empty {
-    text-align: center;
-    padding: 2rem;
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 1.5rem 0;
     font-size: 1rem;
+  }
+
+  .peers__empty ol {
+    margin: 0.75rem 0;
+    padding-left: 1.75rem;
+  }
+
+  .peers__empty span {
+    white-space: nowrap;
+  }
+
+  .peers__empty li {
+    margin-bottom: 0.35rem;
   }
 
   @media (max-width: 640px) {
