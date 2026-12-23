@@ -62,10 +62,13 @@ describe('MTU configs and persistence', () => {
         filename: config.filename.replace('exit-alt.', 'exit-alternative.'),
         peerName: config.peerName.replace(/^exit-alt$/, 'exit-alternative'),
         // Undo the deliberate changes since: PostDown no longer turns forwarding off nor stops
-        // halfway, the IPv6 route survives, and nodes with only a LAN address find each other.
+        // halfway, the IPv6 route survives, nodes with only a LAN address
+        // find each other, and a blocked sysctl only warns.
         content: config.content
           .replace(' (continua ligado depois do down)', '')
           .replace(/# Sem isto, .*\nPostUp = \[ .*\n/, '')
+          .replace(/# No Ubuntu 25\.10 .*\n(#   .*\n){2}/, '')
+          .replace(/ \|\| echo "AVISO: .*/g, '')
           .replace('; || true segue adiante se a regra já saiu', '')
           .replaceAll(' || true\n', '\n')
           .replace(/# ATENÇÃO: .*\n/g, '')

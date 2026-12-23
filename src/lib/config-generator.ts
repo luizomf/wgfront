@@ -77,14 +77,20 @@ export function generateConfig(
     // Stays on after wg-quick down: turning it off would cut Docker, libvirt and
     // any other VPN on the host.
     lines.push('# Habilita o encaminhamento de pacotes (continua ligado depois do down)');
-    lines.push('PostUp = sysctl -w net.ipv4.ip_forward=1');
+    // AppArmor there lets wg-quick's sysctl write nothing of this. A failing PostUp
+    // removes the tunnel, so warn instead.
+    const blocked = '|| echo "AVISO: sysctl bloqueado; rode uma vez os comandos do comentario no arquivo" >&2';
+    lines.push('# No Ubuntu 25.10 ou mais novo o AppArmor bloqueia isto: rode antes, uma vez só:');
+    lines.push("#   printf 'net.ipv4.ip_forward=1\\nnet.ipv6.conf.all.forwarding=1\\n' | sudo tee /etc/sysctl.d/99-wgfront.conf");
+    lines.push('#   sudo sysctl -p /etc/sysctl.d/99-wgfront.conf');
+    lines.push(`PostUp = sysctl -w net.ipv4.ip_forward=1 ${blocked}`);
     // Turning IPv6 forwarding on drops the route a server got by router
     // advertisement (accept_ra=1) at once. 2 keeps it. Slashes, because an
     // interface name may have dots.
     const acceptRa = `net/ipv6/conf/${iface}/accept_ra`;
     lines.push('# Sem isto, um servidor que recebe a rota IPv6 do provedor (accept_ra=1) a perderia');
     lines.push(`PostUp = [ "$(sysctl -n net.ipv6.conf.all.forwarding)$(sysctl -n ${acceptRa})" != 01 ] || sysctl -w ${acceptRa}=2`);
-    lines.push('PostUp = sysctl -w net.ipv6.conf.all.forwarding=1');
+    lines.push(`PostUp = sysctl -w net.ipv6.conf.all.forwarding=1 ${blocked}`);
     lines.push('');
     lines.push('# Regras de firewall para NAT masquerading (requer iptables e ip6tables)');
     lines.push(`PostUp = iptables -A FORWARD -i %i -j ACCEPT`);

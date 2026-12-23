@@ -5,10 +5,14 @@ set -u
 say() { echo "$1: $2"; }
 # Not `ip netns exec` nor `ip -n`: they mount /sys, which rootless Podman refuses.
 in_ns() { local ns=$1; shift; nsenter --net="/run/netns/$ns" "$@"; }
-# One file for every node, because Ubuntu's AppArmor only lets wg-quick read there.
+# On Ubuntu, AppArmor confines /usr/bin/wg-quick by its path. The copy runs free, as
+# on other systems; the last part uses the original.
+cp /usr/bin/wg-quick /usr/local/bin/
+wg_quick=/usr/local/bin/wg-quick
+# One file for every node, because the confined one only reads this folder.
 up() {
   install -m 600 "/cfg/$1/wg0.conf" /etc/wireguard/wg0.conf
-  in_ns "$1" wg-quick up wg0 > /run/up.log 2>&1 || { say "$1 up" failed; cat /run/up.log; }
+  in_ns "$1" "$wg_quick" up wg0 > /run/up.log 2>&1 || { say "$1 up" failed; cat /run/up.log; }
 }
 rules() { in_ns gateway sh -c '(iptables-save; ip6tables-save) | grep -c "^-A"'; }
 route() { if in_ns gateway ip -6 route show default | grep -q up0; then say "$1" kept; else say "$1" lost; fi; }
@@ -46,6 +50,19 @@ route 'ipv6 route after up'
 # A firewall reload took one rule away before the tunnel goes down.
 say 'rules while up' "$(rules)"
 in_ns gateway iptables -D FORWARD -i wg0 -j ACCEPT
-in_ns gateway wg-quick down wg0 > /dev/null 2>&1; say 'down exit' "$?"
+in_ns gateway "$wg_quick" down wg0 > /dev/null 2>&1; say 'down exit' "$?"
 say 'rules left' "$(rules)"
 say 'forwarding after down' "$(in_ns gateway sysctl -n net.ipv4.ip_forward)"
+
+# The distribution's own wg-quick. Where AppArmor blocks its sysctl, the tunnel has
+# to come up anyway and the commands in the file's comments have to be enough.
+in_ns gateway sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0
+wg_quick=/usr/bin/wg-quick
+up gateway
+say 'rules with the original' "$(rules)"
+if grep -q '^AVISO' /run/up.log; then
+  echo '(sysctl is blocked here: running the commands from the file)' >&2
+  sed -n 's/^#   //p' /etc/wireguard/wg0.conf | sed 's/sudo //' > /run/commands.sh
+  in_ns gateway bash /run/commands.sh > /dev/null
+fi
+say 'forwarding with the original' "$(in_ns gateway sysctl -n net.ipv4.ip_forward net.ipv6.conf.all.forwarding | xargs)"

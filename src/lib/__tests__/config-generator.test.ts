@@ -298,7 +298,7 @@ describe('NAT gateway', () => {
     for (const line of config.match(/^PostDown = .*$/gm)!) expect(line).toMatch(/ \|\| true$/);
     // The route from router advertisements has to be kept before forwarding goes on.
     expect(config.indexOf('net/ipv6/conf/ens3/accept_ra=2')).toBeGreaterThan(0);
-    expect(config.indexOf('net/ipv6/conf/ens3/accept_ra=2')).toBeLessThan(config.indexOf('all.forwarding=1\n'));
+    expect(config.indexOf('net/ipv6/conf/ens3/accept_ra=2')).toBeLessThan(config.indexOf('PostUp = sysctl -w net.ipv6.conf.all.forwarding=1'));
     // Docker and other VPNs on the host need forwarding after this tunnel stops.
     expect(config).not.toContain('PostDown = sysctl');
   });

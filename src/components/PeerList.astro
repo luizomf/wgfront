@@ -162,7 +162,8 @@
         </p>
         <p class="peer-card__help text-secondary" id="peer-nat-help-${peer.id}">
           NAT Gateway é só para Linux com iptables, e abre a rede local deste servidor a todos os nós
-          do túnel (com Docker anterior ao 28, os containers também).
+          do túnel (com Docker anterior ao 28, os containers também). No Ubuntu 25.10 ou mais novo,
+          rode antes os dois comandos que estão no arquivo gerado.
         </p>
         <span class="peer-card__key text-muted">
           pubkey: ${peer.keys.publicKey.substring(0, 20)}...

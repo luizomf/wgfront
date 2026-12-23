@@ -43,10 +43,11 @@ it('connects a LAN pair, keeps the IPv6 route and cleans up its rules', async ()
       writeFileSync(join(configs, peerName, 'wg0.conf'), content);
     }
     await run(ENGINE, ['build', '-t', IMAGE, '-f', `${here}Containerfile`, here]);
-    const { stdout } = await run(ENGINE, [
+    const { stdout, stderr } = await run(ENGINE, [
       'run', '--rm', '--privileged', '-v', `${configs}:/cfg:ro`, '-v', `${here}lab.sh:/lab.sh:ro`, IMAGE,
       'timeout', '90', 'bash', '/lab.sh',
     ]);
+    console.log(stderr);
     expect(stdout.trim().split('\n')).toEqual([
       'lan pair: connected',
       'ipv6 route before: kept',
@@ -55,6 +56,8 @@ it('connects a LAN pair, keeps the IPv6 route and cleans up its rules', async ()
       'down exit: 0',
       'rules left: 0',
       'forwarding after down: 1',
+      'rules with the original: 6',
+      'forwarding with the original: 1 1',
     ]);
   } finally {
     rmSync(configs, { recursive: true, force: true });
