@@ -67,11 +67,13 @@ export function generateConfig(
   if (self.natGateway) {
     const iface = self.natInterface || 'eth0';
     lines.push('');
-    lines.push('# Habilita o encaminhamento de pacotes');
+    // Stays on after wg-quick down: turning it off would cut Docker, libvirt and
+    // any other VPN on the host.
+    lines.push('# Habilita o encaminhamento de pacotes (continua ligado depois do down)');
     lines.push('PostUp = sysctl -w net.ipv4.ip_forward=1');
     lines.push('PostUp = sysctl -w net.ipv6.conf.all.forwarding=1');
     lines.push('');
-    lines.push('# Regras de firewall para NAT masquerading');
+    lines.push('# Regras de firewall para NAT masquerading (requer iptables e ip6tables)');
     lines.push(`PostUp = iptables -A FORWARD -i %i -j ACCEPT`);
     lines.push(`PostUp = iptables -A FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT`);
     lines.push(`PostUp = iptables -t nat -A POSTROUTING -o ${iface} -j MASQUERADE`);
@@ -86,8 +88,6 @@ export function generateConfig(
     lines.push(`PostDown = ip6tables -D FORWARD -i %i -j ACCEPT`);
     lines.push(`PostDown = ip6tables -D FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT`);
     lines.push(`PostDown = ip6tables -t nat -D POSTROUTING -o ${iface} -j MASQUERADE`);
-    lines.push('PostDown = sysctl -w net.ipv4.ip_forward=0');
-    lines.push('PostDown = sysctl -w net.ipv6.conf.all.forwarding=0');
   }
 
   lines.push('');

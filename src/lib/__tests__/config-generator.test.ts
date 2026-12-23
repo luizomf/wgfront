@@ -277,7 +277,8 @@ describe('NAT gateway', () => {
     expect(config).toContain('PostUp = iptables -t nat -A POSTROUTING -o ens3 -j MASQUERADE');
     expect(config).toContain('PostUp = ip6tables -t nat -A POSTROUTING -o ens3 -j MASQUERADE');
     expect(config).toContain('PostDown = iptables -t nat -D POSTROUTING -o ens3 -j MASQUERADE');
-    expect(config).toContain('PostDown = sysctl -w net.ipv4.ip_forward=0');
+    // Docker and other VPNs on the host need forwarding after this tunnel stops.
+    expect(config).not.toContain('PostDown = sysctl');
   });
 
   it('does not add NAT rules when natGateway is false', () => {
