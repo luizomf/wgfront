@@ -68,9 +68,9 @@ structure round-trips, and mobile layout.
 
 X25519 key generation requires:
 
-- Chrome 113+
+- Chrome 133+
 - Firefox 130+
-- Safari 17.4+
+- Safari 17+
 
 ## How It Works
 

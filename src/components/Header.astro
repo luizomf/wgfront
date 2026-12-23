@@ -13,7 +13,7 @@
   </p>
   <div class="header__warning" id="crypto-warning" hidden>
     Seu navegador não suporta geração de chaves X25519. Use um navegador
-    moderno (Chrome 113+, Firefox 130+, Safari 17.4+).
+    moderno (Chrome 133+, Firefox 130+, Safari 17+).
   </div>
 </header>
 
@@ -56,7 +56,7 @@
 <script>
   import { isX25519Supported } from '../lib/crypto';
 
-  if (!isX25519Supported()) {
+  if (!(await isX25519Supported())) {
     const warning = document.getElementById('crypto-warning');
     if (warning) warning.hidden = false;
   }
