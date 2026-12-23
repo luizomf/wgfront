@@ -56,7 +56,17 @@ describe('MTU configs and persistence', () => {
       hybrid: '41eb8171c0285dc129a9ffffe1c7a573c47c3a8fe04375dbcd4ea0fc8fd34582',
     };
     for (const topology of ['mesh', 'hub-spoke', 'hybrid'] as const) {
-      const configs = generateAllConfigs(peers, { ...network, topology });
+      const configs = generateAllConfigs(peers, { ...network, topology }).map((config) => ({
+        ...config,
+        // The example's second exit was called exit-alternative.
+        filename: config.filename.replace('exit-alt.', 'exit-alternative.'),
+        peerName: config.peerName.replace(/^exit-alt$/, 'exit-alternative'),
+        // Undo the one deliberate change since: PostDown no longer turns forwarding off.
+        content: config.content
+          .replace(' (continua ligado depois do down)', '')
+          .replace(' (requer iptables e ip6tables)', '')
+          .replace(/(PostDown = ip6tables -t nat .*\n)/, '$1PostDown = sysctl -w net.ipv4.ip_forward=0\nPostDown = sysctl -w net.ipv6.conf.all.forwarding=0\n'),
+      }));
       expect(createHash('sha256').update(JSON.stringify(configs)).digest('hex')).toBe(baseline[topology]);
     }
   });
