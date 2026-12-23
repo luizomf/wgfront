@@ -88,24 +88,24 @@
       </div>
       <div class="peer-card__fields">
         <div class="peer-card__field">
-          <label>Nome</label>
-          <input type="text" data-field="name" value="${escapeAttr(peer.name)}" placeholder="hostname" />
+          <label for="peer-name-${peer.id}">Nome</label>
+          <input type="text" id="peer-name-${peer.id}" data-field="name" value="${escapeAttr(peer.name)}" placeholder="hostname" />
         </div>
         <div class="peer-card__field">
-          <label>Rótulo</label>
-          <input type="text" data-field="label" value="${escapeAttr(peer.label)}" placeholder="Descrição" />
+          <label for="peer-label-${peer.id}">Rótulo</label>
+          <input type="text" id="peer-label-${peer.id}" data-field="label" value="${escapeAttr(peer.label)}" placeholder="Descrição" />
         </div>
         <div class="peer-card__field">
-          <label>IP Local (LAN)</label>
-          <input type="text" data-field="lanIp" value="${escapeAttr(peer.lanIp)}" placeholder="192.168.0.100" />
+          <label for="peer-lanIp-${peer.id}">IP Local (LAN)</label>
+          <input type="text" id="peer-lanIp-${peer.id}" data-field="lanIp" value="${escapeAttr(peer.lanIp)}" placeholder="192.168.0.100" />
         </div>
         <div class="peer-card__field">
-          <label>Endpoint Público</label>
-          <input type="text" data-field="publicEndpointIp" value="${escapeAttr(peer.publicEndpointIp)}" placeholder="(opcional)" />
+          <label for="peer-publicEndpointIp-${peer.id}">Endpoint Público</label>
+          <input type="text" id="peer-publicEndpointIp-${peer.id}" data-field="publicEndpointIp" value="${escapeAttr(peer.publicEndpointIp)}" placeholder="(opcional)" />
         </div>
         <div class="peer-card__field peer-card__field--short">
-          <label>Octeto WG</label>
-          <input type="number" data-field="wgOctet" value="${peer.wgOctet}" min="1" max="254" />
+          <label for="peer-wgOctet-${peer.id}">Octeto WG</label>
+          <input type="number" id="peer-wgOctet-${peer.id}" data-field="wgOctet" value="${peer.wgOctet}" min="1" max="254" />
         </div>
       </div>
       <div class="peer-card__gateway peer-card__field">
@@ -144,18 +144,26 @@
       <div class="peer-card__footer">
         <div class="peer-card__options">
           <label class="peer-card__check">
-            <input type="checkbox" data-field="fullTunnel" ${peer.fullTunnel ? 'checked' : ''} />
+            <input type="checkbox" data-field="fullTunnel" aria-describedby="peer-tunnel-help-${peer.id}" ${peer.fullTunnel ? 'checked' : ''} />
             Full Tunnel
           </label>
           <label class="peer-card__check">
-            <input type="checkbox" data-field="natGateway" ${peer.natGateway ? 'checked' : ''} />
+            <input type="checkbox" data-field="natGateway" aria-describedby="peer-nat-help-${peer.id}" ${peer.natGateway ? 'checked' : ''} />
             NAT Gateway (firewall)
           </label>
           <div class="peer-card__nat-iface ${peer.natGateway ? '' : 'peer-card__nat-iface--hidden'}">
-            <label>Interface</label>
-            <input type="text" data-field="natInterface" value="${escapeAttr(peer.natInterface)}" placeholder="eth0" />
+            <label for="peer-natInterface-${peer.id}">Interface</label>
+            <input type="text" id="peer-natInterface-${peer.id}" data-field="natInterface" value="${escapeAttr(peer.natInterface)}" placeholder="eth0" />
           </div>
         </div>
+        <p class="peer-card__help text-secondary" id="peer-tunnel-help-${peer.id}">
+          Full Tunnel num servidor remoto derruba o acesso pelo IP público dele, inclusive o seu SSH.
+          Entre pelo IP da VPN ou pelo console do provedor.
+        </p>
+        <p class="peer-card__help text-secondary" id="peer-nat-help-${peer.id}">
+          NAT Gateway é só para Linux com iptables, e abre a rede local deste servidor a todos os nós
+          do túnel (com Docker anterior ao 28, os containers também).
+        </p>
         <span class="peer-card__key text-muted">
           pubkey: ${peer.keys.publicKey.substring(0, 20)}...
         </span>
@@ -288,6 +296,7 @@
           ? (servers.length > 0 ? 'DNS da rede, usado em Full Tunnel.' : 'DNS da rede vazio: mantém o DNS do sistema.')
           : 'IPv4 ou IPv6 separados por vírgula ou espaço. Vazio mantém o DNS do sistema.';
       }
+      if (servers.length > 0) message += ' No Linux, o túnel só sobe se o comando resolvconf existir.';
     } catch (error) {
       invalid = true;
       message = `${inherited ? 'DNS herdado da rede' : 'DNS próprio'}: ${error instanceof Error ? error.message : 'DNS inválido.'}`;
@@ -365,6 +374,8 @@
 
       const natIfaceWrap = card.querySelector<HTMLElement>('.peer-card__nat-iface')!;
       natIfaceWrap.classList.toggle('peer-card__nat-iface--hidden', !peer.natGateway);
+      card.querySelector<HTMLElement>(`#peer-tunnel-help-${CSS.escape(peer.id)}`)!.hidden = !peer.fullTunnel;
+      card.querySelector<HTMLElement>(`#peer-nat-help-${CSS.escape(peer.id)}`)!.hidden = !peer.natGateway;
 
       const roleBtn = card.querySelector<HTMLElement>('.peer-card__role')!;
       const role = network.topology === 'hybrid'
