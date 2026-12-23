@@ -61,9 +61,15 @@ describe('MTU configs and persistence', () => {
         // The example's second exit was called exit-alternative.
         filename: config.filename.replace('exit-alt.', 'exit-alternative.'),
         peerName: config.peerName.replace(/^exit-alt$/, 'exit-alternative'),
-        // Undo the one deliberate change since: PostDown no longer turns forwarding off.
+        // Undo the deliberate changes since: PostDown no longer turns forwarding off nor stops
+        // halfway, the IPv6 route survives, and nodes with only a LAN address find each other.
         content: config.content
           .replace(' (continua ligado depois do down)', '')
+          .replace(/# Sem isto, .*\nPostUp = \[ .*\n/, '')
+          .replace('; || true segue adiante se a regra já saiu', '')
+          .replaceAll(' || true\n', '\n')
+          .replace(/# ATENÇÃO: .*\n/g, '')
+          .replace(/Endpoint = 192\.168\.50\..*\n/g, '')
           .replace(' (requer iptables e ip6tables)', '')
           .replace(/(PostDown = ip6tables -t nat .*\n)/, '$1PostDown = sysctl -w net.ipv4.ip_forward=0\nPostDown = sysctl -w net.ipv6.conf.all.forwarding=0\n'),
       }));

@@ -1,4 +1,4 @@
-name: Test the rotation tool
+name: Test the configs and the rotation tool
 
 on:
   pull_request:
@@ -7,6 +7,7 @@ on:
       - package-lock.json
       - package.json
       - src/lib/**
+      - tools/config-lab/**
       - tools/rotate/**
   push:
     branches: [main]
@@ -37,5 +38,7 @@ jobs:
 
       # The containers use the host's module, but can't load it.
       - run: sudo modprobe wireguard
+
+      - run: npm run test:configs
 
       - run: npm run test:rotate

@@ -1,0 +1,7 @@
+# One host with network namespaces; lab.sh builds the networks in it.
+FROM docker.io/library/debian:13
+ENV DEBIAN_FRONTEND=noninteractive
+RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/lab \
+  && apt-get update && apt-get install -y --no-install-recommends \
+    iproute2 iptables iputils-ping procps radvd wireguard-tools \
+  && rm -rf /var/lib/apt/lists/*

@@ -119,16 +119,34 @@ describe('generateConfig', () => {
   });
 
   it('omits Endpoint when publicEndpointIp is empty', () => {
-    const self = makePeer({ id: '1', wgOctet: 1 });
+    const self = makePeer({ id: '1', wgOctet: 1, publicEndpointIp: '203.0.113.1' });
     const other = makePeer({
       id: '2',
       wgOctet: 2,
       publicEndpointIp: '',
     });
 
+    // The other node calls this one: a LAN address could be out of reach from here.
     const config = generateConfig(self, [self, other], network);
 
     expect(config).not.toContain('Endpoint =');
+  });
+
+  it('connects two nodes that only have a LAN address', () => {
+    const self = makePeer({ id: '1', wgOctet: 1, lanIp: '192.168.0.10' });
+    const other = makePeer({ id: '2', wgOctet: 2, lanIp: '192.168.0.20' });
+
+    expect(generateConfig(self, [self, other], network)).toContain('Endpoint = 192.168.0.20:51820');
+    expect(generateConfig(other, [self, other], network)).toContain('Endpoint = 192.168.0.10:51820');
+  });
+
+  it('says so when neither node of a pair has an address', () => {
+    const self = makePeer({ id: '1', wgOctet: 1, lanIp: '' });
+    const other = makePeer({ id: '2', wgOctet: 2, lanIp: '' });
+
+    expect(generateConfig(self, [self, other], network)).toContain('este par não se conecta');
+    const reachable = { ...other, lanIp: '192.168.0.20' };
+    expect(generateConfig(self, [self, reachable], network)).not.toContain('este par não se conecta');
   });
 
   it('uses lanIp in comment when publicEndpointIp is empty', () => {
@@ -277,6 +295,10 @@ describe('NAT gateway', () => {
     expect(config).toContain('PostUp = iptables -t nat -A POSTROUTING -o ens3 -j MASQUERADE');
     expect(config).toContain('PostUp = ip6tables -t nat -A POSTROUTING -o ens3 -j MASQUERADE');
     expect(config).toContain('PostDown = iptables -t nat -D POSTROUTING -o ens3 -j MASQUERADE');
+    for (const line of config.match(/^PostDown = .*$/gm)!) expect(line).toMatch(/ \|\| true$/);
+    // The route from router advertisements has to be kept before forwarding goes on.
+    expect(config.indexOf('net/ipv6/conf/ens3/accept_ra=2')).toBeGreaterThan(0);
+    expect(config.indexOf('net/ipv6/conf/ens3/accept_ra=2')).toBeLessThan(config.indexOf('all.forwarding=1\n'));
     // Docker and other VPNs on the host need forwarding after this tunnel stops.
     expect(config).not.toContain('PostDown = sysctl');
   });

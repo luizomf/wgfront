@@ -16,6 +16,7 @@ npm test           # Vitest unit tests (src/lib)
 npm run check      # Astro / TypeScript checks
 npm run build      # static build to dist/
 npm run test:e2e   # Playwright on the built site (UI changes)
+npm run test:configs # generated files on real interfaces, in one container (ENGINE=docker works too)
 npm run test:rotate  # tools/rotate in Podman containers (changes there or in the config output)
 ```
 
