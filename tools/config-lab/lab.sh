@@ -2,11 +2,14 @@
 # Runs inside the container: brings the generated files up with wg-quick and
 # prints one "name: result" line per question. Configs come in /cfg.
 set -u
-cp -R /cfg /run/cfg && chmod -R go= /run/cfg
 say() { echo "$1: $2"; }
 # Not `ip netns exec` nor `ip -n`: they mount /sys, which rootless Podman refuses.
 in_ns() { local ns=$1; shift; nsenter --net="/run/netns/$ns" "$@"; }
-up() { in_ns "$1" wg-quick up "/run/cfg/$1/wg0.conf" > /run/up.log 2>&1 || { say "$1 up" failed; cat /run/up.log; }; }
+# One file for every node, because Ubuntu's AppArmor only lets wg-quick read there.
+up() {
+  install -m 600 "/cfg/$1/wg0.conf" /etc/wireguard/wg0.conf
+  in_ns "$1" wg-quick up wg0 > /run/up.log 2>&1 || { say "$1 up" failed; cat /run/up.log; }
+}
 rules() { in_ns gateway sh -c '(iptables-save; ip6tables-save) | grep -c "^-A"'; }
 route() { if in_ns gateway ip -6 route show default | grep -q up0; then say "$1" kept; else say "$1" lost; fi; }
 
@@ -43,6 +46,6 @@ route 'ipv6 route after up'
 # A firewall reload took one rule away before the tunnel goes down.
 say 'rules while up' "$(rules)"
 in_ns gateway iptables -D FORWARD -i wg0 -j ACCEPT
-in_ns gateway wg-quick down /run/cfg/gateway/wg0.conf > /dev/null 2>&1; say 'down exit' "$?"
+in_ns gateway wg-quick down wg0 > /dev/null 2>&1; say 'down exit' "$?"
 say 'rules left' "$(rules)"
 say 'forwarding after down' "$(in_ns gateway sysctl -n net.ipv4.ip_forward)"
