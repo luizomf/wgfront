@@ -82,10 +82,11 @@ export function generateConfig(
     // AppArmor there lets wg-quick's sysctl write nothing of this. A failing PostUp
     // removes the tunnel, so warn instead.
     const blocked = '|| echo "AVISO: o wg-quick nao conseguiu ligar o encaminhamento. Se ainda nao rodou os comandos do comentario neste arquivo, rode uma vez" >&2';
-    // Read before forwarding goes on, for the reason below; the file keeps it after a reboot.
+    // For the reason below, and after a reboot too. It is 2 already when the hook or
+    // these same commands ran before.
     const acceptRa = `net/ipv6/conf/${iface}/accept_ra`;
     lines.push('# No Ubuntu 25.10 ou mais novo o AppArmor bloqueia isto: rode antes, uma vez só:');
-    lines.push(`#   { [ "$(sysctl -n ${acceptRa})" != 1 ] || echo '${acceptRa}=2'; printf 'net.ipv4.ip_forward=1\\nnet.ipv6.conf.all.forwarding=1\\n'; } | sudo tee /etc/sysctl.d/99-wgfront.conf`);
+    lines.push(`#   { case $(sysctl -n ${acceptRa}) in 1|2) echo '${acceptRa}=2';; esac; printf 'net.ipv4.ip_forward=1\\nnet.ipv6.conf.all.forwarding=1\\n'; } | sudo tee /etc/sysctl.d/99-wgfront.conf`);
     lines.push('#   sudo sysctl -p /etc/sysctl.d/99-wgfront.conf');
     lines.push(`PostUp = sysctl -w net.ipv4.ip_forward=1 ${blocked}`);
     // Turning IPv6 forwarding on drops the route a server got by router

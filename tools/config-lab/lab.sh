@@ -71,6 +71,11 @@ fresh
 commands
 say 'forwarding by the commands' "$(forwarding)"
 route 'ipv6 route after the commands'
+# People run them again, and only a reboot shows what the file lost.
+commands
+fresh
+in_ns gateway sysctl -qp /etc/sysctl.d/99-wgfront.conf
+route 'ipv6 route after a repeat and a reboot'
 
 # The distribution's own wg-quick. Where AppArmor blocks its sysctl, the tunnel has
 # to come up anyway, with a warning that sends people to the commands.
