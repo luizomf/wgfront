@@ -56,8 +56,11 @@ it('connects a LAN pair, keeps the IPv6 route and cleans up its rules', async ()
       'down exit: 0',
       'rules left: 0',
       'forwarding after down: 1',
+      'forwarding by the commands: 1 1',
+      'ipv6 route after the commands: kept',
       'rules with the original: 6',
       'forwarding with the original: 1 1',
+      'ipv6 route with the original: kept',
     ]);
   } finally {
     rmSync(configs, { recursive: true, force: true });

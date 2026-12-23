@@ -42,7 +42,8 @@ in_ns provider ip addr add 2001:db8:1::1/64 dev up0 nodad
 in_ns provider ip link set up0 up; in_ns gateway ip link set up0 up
 printf 'interface up0 { AdvSendAdvert on; MinRtrAdvInterval 3; MaxRtrAdvInterval 4; AdvDefaultLifetime 60; prefix 2001:db8:1::/64 { }; };' > /run/radvd.conf
 in_ns provider radvd -C /run/radvd.conf -p /run/radvd.pid
-for _ in $(seq 40); do in_ns gateway ip -6 route show default | grep -q up0 && break; sleep 0.5; done
+wait_route() { for _ in $(seq 40); do in_ns gateway ip -6 route show default | grep -q up0 && break; sleep 0.25; done; }
+wait_route
 route 'ipv6 route before'
 up gateway
 route 'ipv6 route after up'
@@ -54,15 +55,27 @@ in_ns gateway "$wg_quick" down wg0 > /dev/null 2>&1; say 'down exit' "$?"
 say 'rules left' "$(rules)"
 say 'forwarding after down' "$(in_ns gateway sysctl -n net.ipv4.ip_forward)"
 
+# The commands in the file's comments, on a server that never had the tunnel.
+fresh() {
+  in_ns gateway sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0 net.ipv6.conf.up0.accept_ra=1
+  wait_route
+}
+commands() {
+  sed -n 's/^#   //p' /cfg/gateway/wg0.conf | sed 's/sudo //' > /run/commands.sh
+  in_ns gateway bash /run/commands.sh > /dev/null
+}
+forwarding() { in_ns gateway sysctl -n net.ipv4.ip_forward net.ipv6.conf.all.forwarding | xargs; }
+fresh
+commands
+say 'forwarding by the commands' "$(forwarding)"
+route 'ipv6 route after the commands'
+
 # The distribution's own wg-quick. Where AppArmor blocks its sysctl, the tunnel has
-# to come up anyway and the commands in the file's comments have to be enough.
-in_ns gateway sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0
+# to come up anyway, with a warning that sends people to the commands.
+fresh
 wg_quick=/usr/bin/wg-quick
 up gateway
 say 'rules with the original' "$(rules)"
-if grep -q '^AVISO' /run/up.log; then
-  echo '(sysctl is blocked here: running the commands from the file)' >&2
-  sed -n 's/^#   //p' /etc/wireguard/wg0.conf | sed 's/sudo //' > /run/commands.sh
-  in_ns gateway bash /run/commands.sh > /dev/null
-fi
-say 'forwarding with the original' "$(in_ns gateway sysctl -n net.ipv4.ip_forward net.ipv6.conf.all.forwarding | xargs)"
+if grep -q '^AVISO' /run/up.log; then echo '(sysctl is blocked here)' >&2; commands; fi
+say 'forwarding with the original' "$(forwarding)"
+route 'ipv6 route with the original'

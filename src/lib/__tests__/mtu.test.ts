@@ -72,7 +72,7 @@ describe('MTU configs and persistence', () => {
           .replace('; || true segue adiante se a regra já saiu', '')
           .replaceAll(' || true\n', '\n')
           .replace(/# ATENÇÃO: .*\n/g, '')
-          .replace(/Endpoint = 192\.168\.50\..*\n/g, '')
+          .replace(/# Endpoint da rede local.*\nEndpoint = 192\.168\.50\..*\n/g, '')
           .replace(' (requer iptables e ip6tables)', '')
           .replace(/(PostDown = ip6tables -t nat .*\n)/, '$1PostDown = sysctl -w net.ipv4.ip_forward=0\nPostDown = sysctl -w net.ipv6.conf.all.forwarding=0\n'),
       }));

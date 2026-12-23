@@ -194,7 +194,8 @@
         const field = input.dataset.field!;
         const value = field === 'mtu' ? parseMtuInput(input.value)
           : field === 'extraAllowedIPs' ? parseExtraAllowedIpsInput(input.value)
-          : field === 'wgOctet' ? parseInt(input.value, 10) : input.value;
+          : field === 'wgOctet' ? parseInt(input.value, 10)
+          : field === 'lanIp' ? input.value.trim() : input.value;
         updatePeer(peer.id, { [field]: value } as Partial<Peer>);
       });
     });

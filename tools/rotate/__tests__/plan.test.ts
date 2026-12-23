@@ -60,6 +60,15 @@ describe('planRotation', () => {
     expect(() => planRotation(configs)).toThrow(/PersistentKeepalive/);
   });
 
+  it('does not count on a peer known only by its LAN address', async () => {
+    const configs = await generateSet({
+      hub1: smallNetwork.hub1, laptop: { lanIp: '192.168.50.10' }, desktop: { lanIp: '192.168.50.30' },
+    }, { topology: 'mesh' });
+    expect(configs.get('laptop')).toContain('Endpoint = 192.168.50.30');
+    expect(planRotation(configs).hubs).toEqual(['hub1']);
+    expect(planRotation(configs, { manual: ['laptop'] }).manual).toEqual(['laptop']);
+  });
+
   it('rejects a network without hubs', async () => {
     const configs = await generateSet({ a: {}, b: {} }, { topology: 'mesh' });
     expect(() => planRotation(configs)).toThrow(/Endpoint/);

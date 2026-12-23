@@ -1,5 +1,5 @@
 import type { NetworkConfig, Peer } from './types';
-import { getDnsServers } from './dns';
+import { getDnsServers, isIPv4 } from './dns';
 import { validateMtu } from './mtu';
 import { cidrRange, parseCidr, validateExtraAllowedIps, type Cidr } from './allowed-ips';
 
@@ -40,6 +40,10 @@ export function validateRouting(peers: Peer[], network: NetworkConfig): RoutingI
     try { validateMtu(self.mtu); }
     catch (error) {
       issues.push({ peerId: self.id, message: error instanceof Error ? error.message : 'MTU inválido.' });
+    }
+    // It may become an Endpoint, and one bad Endpoint keeps the whole tunnel down.
+    if (self.lanIp && !isIPv4(self.lanIp)) {
+      issues.push({ peerId: self.id, message: 'IP local inválido: use só o endereço IPv4, como 192.168.0.10, ou deixe vazio.' });
     }
     try { getDnsServers(self, network); }
     catch (error) {

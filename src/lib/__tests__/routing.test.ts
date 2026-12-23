@@ -22,6 +22,15 @@ const client = peer('108', { role: 'spoke', fullTunnel: true });
 const otherClient = peer('109', { role: 'spoke' });
 
 describe('routing validation', () => {
+  it.each(['192.168.0.10/24', '192.168.0.10:51820', '192.168.0.300', 'desktop', 'fd00::10', '192.168.010.1', ' '])(
+    'rejects %j as a LAN address, which could become an Endpoint', (lanIp) => {
+      expect(validateRouting([peer('8', { lanIp })], network).map(({ message }) => message).join()).toContain('IP local inválido');
+    });
+
+  it('accepts a plain LAN address or none', () => {
+    expect(validateRouting([peer('8', { lanIp: '192.168.0.10' }), peer('9')], network)).toEqual([]);
+  });
+
   it('accepts an empty editor', () => {
     expect(validateRouting([], network)).toEqual([]);
   });
