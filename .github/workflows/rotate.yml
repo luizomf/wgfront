@@ -34,7 +34,7 @@ jobs:
 
       - run: npm run check
 
-      - run: shellcheck tools/rotate/wg-rotate-apply
+      - run: shellcheck tools/rotate/wg-rotate-apply tools/config-lab/lab.sh
 
       # The containers use the host's module, but can't load it.
       - run: sudo modprobe wireguard
