@@ -101,7 +101,7 @@ describe('generateConfig', () => {
       name: 'peer2',
       label: 'KVM 2',
       lanIp: '192.168.0.20',
-      publicEndpointIp: '76.13.71.178',
+      publicEndpointIp: '203.0.113.10',
       wgOctet: 2,
       keys: {
         privateKey: 'b3RoZXJQcml2YXRlS2V5Rm9yVGVzdGluZ1B1cnBvc2U=',
@@ -114,7 +114,7 @@ describe('generateConfig', () => {
     expect(config).toContain('[Peer]');
     expect(config).toContain(`PublicKey = ${other.keys.publicKey}`);
     expect(config).toContain('AllowedIPs = 10.100.0.2/32, fd10:100::2/128');
-    expect(config).toContain('Endpoint = 76.13.71.178:51820');
+    expect(config).toContain('Endpoint = 203.0.113.10:51820');
     expect(config).toContain('PersistentKeepalive = 25');
   });
 
